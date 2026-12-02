@@ -29,10 +29,11 @@ export default async function handler(req, res) {
     `;
 
     try {
+        const openAiApiKey = Deno.env.get('OPENAI_API_KEY');
         const response = await fetch('https://api.openai.com/v1/chat/completions', {
             method: 'POST',
             headers: {
-                'Authorization': `Bearer ${process.env.OPENAI_API_KEY}`,
+                'Authorization': `Bearer ${openAiApiKey}`,
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify({
