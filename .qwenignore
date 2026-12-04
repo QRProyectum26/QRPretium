@@ -1,0 +1,13 @@
+node_modules/
+package-lock.json
+output.css
+*.png
+*.jpg
+*.svg
+*.gif
+img/
+logos/
+icono_ia/
+stand_ia/
+.github/
+informe_proyecto.txt
