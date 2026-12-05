@@ -74,15 +74,16 @@
             <p class="text-xs text-gray-500 mt-1">Ingresá tu CUIT para gestionar tu Stand</p>
         </div>
         <form onsubmit="iniciarSesion(event)" class="space-y-4">
-             <div>
-                <label class="block text-xs font-bold text-gray-700 uppercase mb-1">CUIT / CUIL / NIT del Expositor</label>
-                <input type="text" id="loginCuit" required placeholder="Ej: 20000000001" 
-                    class="w-full px-4 py-2.5 rounded-xl border border-gray-300 focus:outline-none focus:ring-2 focus:ring-verdeQR text-sm">
+            <div>
+                <label class="block text-xs font-bold text-gray-700 uppercase mb-1">Email</label>
+                <input type="email" id="loginEmail" required placeholder="tu@email.com" class="w-full px-4 py-2.5 rounded-xl border border-gray-300 focus:outline-none focus:ring-2 focus:ring-verdeQR text-sm">
             </div>
-            <div id="errorLogin" class="text-red-600 text-xs text-center font-bold hidden p-3 bg-red-50 rounded-lg border border-red-200 leading-relaxed"></div>
-            <button type="submit" class="w-full bg-verdeQR hover:bg-teal-700 text-white font-bold py-3 rounded-xl shadow-md transition duration-200 text-sm">
-                Ingresar a mi Stand
-            </button>
+            <div>
+                <label class="block text-xs font-bold text-gray-700 uppercase mb-1">Contraseña</label>
+                <input type="password" id="loginPassword" required placeholder="••••••••" class="w-full px-4 py-2.5 rounded-xl border border-gray-300 focus:outline-none focus:ring-2 focus:ring-verdeQR text-sm">
+            </div>
+            <div id="errorLogin" class="text-red-600 text-xs text-center font-bold hidden p-3 bg-red-50 rounded-lg border border-red-200"></div>
+            <button type="submit" class="w-full bg-verdeQR hover:bg-teal-700 text-white font-bold py-3 rounded-xl shadow-md transition text-sm">Ingresar a mi Stand</button>
         </form>
     </div>
 
@@ -614,11 +615,8 @@
         // 1. INICIAR SESIÓN
         async function iniciarSesion(e) {
             e.preventDefault();
-            
-            // Limpiamos el CUIT de espacios, guiones, puntos y comillas
-            const cuitInput = document.getElementById('loginCuit').value.trim();
-            const cuitLimpio = cuitInput.replace(/['"]/g, '').replace(/[-.\s]/g, '');
-            
+            const email = document.getElementById('loginEmail').value.trim();
+            const password = document.getElementById('loginPassword').value.trim();
             const errorDiv = document.getElementById('errorLogin');
             errorDiv.classList.add('hidden');
 
@@ -626,17 +624,17 @@
                 const { data, error } = await supabaseClient
                     .from('standargentina')
                     .select('*, stands(numero, pabellon_id)')
-                    .eq('cuit', cuitLimpio) // Usamos el CUIT limpio
+                    .eq('mail', email)
+                    .eq('password', password)
                     .maybeSingle();
 
                 if (error) throw error;
                 if (!data) {
-                    errorDiv.innerText = 'CUIT no encontrado. Verificá tus datos.';
+                    errorDiv.innerText = 'Email o contraseña incorrectos.';
                     errorDiv.classList.remove('hidden');
                     return;
                 }
                 expositorActual = data;
-                cuitActual = cuitLimpio; // Guardamos el CUIT limpio
                 await cargarPanel();
             } catch (err) {
                 errorDiv.innerText = 'Error de conexión: ' + err.message;
@@ -1257,19 +1255,21 @@
         } // <-- ESTA ES LA LLAVE QUE CIERRA generarPDFEtiquetas
 
         // Auto-login si viene el CUIT por la URL
-        window.addEventListener('DOMContentLoaded', () => {
+             window.addEventListener('DOMContentLoaded', () => {
             const urlParams = new URLSearchParams(window.location.search);
-            const cuitUrl = urlParams.get('cuit');
-            if (cuitUrl) {
-                // Limpiamos el CUIT que viene de la URL
-                const cuitLimpio = cuitUrl.trim().replace(/['"]/g, '').replace(/[-.\s]/g, '');
-                document.getElementById('loginCuit').value = cuitLimpio;
+            const mailUrl = urlParams.get('mail');
+            
+            if (mailUrl) {
+                // Prellenamos el campo de email con el mail que viene en la URL
+                document.getElementById('loginEmail').value = mailUrl.trim();
                 
-                // Simulamos el submit del formulario
-                const fakeEvent = { preventDefault: () => {} };
-                iniciarSesion(fakeEvent);
+                // Opcional: Podés simular el submit si querés que entre directo, 
+                // pero como ahora pide contraseña, es mejor dejar que el usuario la ingrese.
+                // const fakeEvent = { preventDefault: () => {} };
+                // iniciarSesion(fakeEvent);
             }
         });
+        
                 // ==================== MENSAJES DEL EXPOSITOR ====================
         let tipoMensajeActual = 'entrante';
 
