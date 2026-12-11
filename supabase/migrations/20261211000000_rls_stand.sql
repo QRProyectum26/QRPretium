@@ -628,7 +628,7 @@ begin
     insert into public.standargentina (
         feria_id, pabellon_id, stand_id,
         empresa_stand, cuit, responsable, rubro, telefono, mail,
-        plan_contratado, descripcion, requerimientos,
+        plan_contratado, descripcion, requerimientos, password,
         tipo_tramite, comprobante_url, estado_registro, token_acceso
     ) values (
         p_feria, p_pabellon, p_stand,
@@ -641,6 +641,7 @@ begin
         nullif(trim(coalesce(p_datos ->> 'plan_contratado', '')), ''),
         nullif(trim(coalesce(p_datos ->> 'descripcion', p_datos ->> 'descripcion_org', '')), ''),
         nullif(trim(coalesce(p_datos ->> 'requerimientos', '')), ''),
+        nullif(trim(coalesce(p_datos ->> 'password', '')), ''),
         coalesce(nullif(trim(coalesce(p_datos ->> 'tipo_tramite', '')), ''), 'reserva'),
         nullif(trim(coalesce(p_datos ->> 'comprobante_url', '')), ''),
         'pendiente',
@@ -753,6 +754,7 @@ begin
            plan_contratado = nullif(trim(coalesce(p_datos ->> 'plan_contratado', '')), ''),
            descripcion = nullif(trim(coalesce(p_datos ->> 'descripcion', p_datos ->> 'descripcion_org', '')), ''),
            requerimientos = nullif(trim(coalesce(p_datos ->> 'requerimientos', '')), ''),
+           password = coalesce(nullif(trim(p_datos ->> 'password'), ''), password),
            tipo_tramite = coalesce(nullif(trim(coalesce(p_datos ->> 'tipo_tramite', '')), ''), 'reserva'),
            comprobante_url = nullif(trim(coalesce(p_datos ->> 'comprobante_url', '')), ''),
            estado_registro = 'pendiente'

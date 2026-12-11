@@ -730,10 +730,16 @@
         }
 
         function iniciarDesdeUrlOSesion() {
-            const tokenUrl = new URLSearchParams(window.location.search).get('token');
+            const params = new URLSearchParams(window.location.search);
+            const tokenUrl = params.get('token');
             if (tokenUrl) {
                 iniciarSesionPorToken(tokenUrl.trim());
                 return;
+            }
+            const mailUrl = params.get('mail');
+            if (mailUrl) {
+                const input = document.getElementById('loginEmail');
+                if (input) input.value = mailUrl.trim();
             }
             restaurarSesionExpositor();
         }

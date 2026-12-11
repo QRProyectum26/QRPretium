@@ -134,6 +134,10 @@
                         </div>
                     </div>
                     <div>
+                        <label class="block text-[11px] font-bold text-gray-600 uppercase mb-1">Contraseña para acceder a tu panel *</label>
+                        <input type="password" id="resPassword" required minlength="6" class="w-full px-3 py-2 border rounded-xl text-sm" placeholder="Mínimo 6 caracteres">
+                    </div>
+                    <div>
                         <label class="block text-[11px] font-bold text-gray-600 uppercase mb-1">Plan Contratado</label>
                         <select id="resPlan" class="w-full px-3 py-2 border rounded-xl text-sm">
                             <option value="A definir">A definir</option>
@@ -413,6 +417,7 @@
                 plan_contratado: document.getElementById('resPlan').value,
                 descripcion: document.getElementById('resDescripcion').value.trim(),
                 requerimientos: document.getElementById('resRequerimientos').value.trim(),
+                password: document.getElementById('resPassword').value.trim(),
                 tipo_tramite: document.getElementById('resTipoTramite').value,
                 comprobante_url: archivoComprobanteSeleccionado || null
             };
