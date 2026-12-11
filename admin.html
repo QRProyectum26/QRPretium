@@ -1,37 +1,37 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <link rel="icon" type="image/png" href="img/favicon.png">
-    <title>Panel de Administración - QRPretium</title>
-    <!-- Tailwind -->
-   <link rel="stylesheet" href="output.css">
-    <!-- Google Fonts -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700;900&family=Roboto:wght@400;700;900&family=Open+Sans:wght@400;700;900&family=Montserrat:wght@400;700;900&display=swap" rel="stylesheet">
+    < meta  charset = "UTF-8" >
+    < meta  name = "viewport"  content = "width=device-width, initial-scale=1.0" >
+    < link  rel = "icon"  type = "image/png"  href = "img/favicon.png" >
+    < título > Panel de Administración - QRPretium </ título >
+    <!-- Viento de cola -->
+   < link  rel = "stylesheet"  href = "output.css" >
+    <!-- Fuentes de Google -->
+    < link  rel = "preconnect"  href = "https://fonts.googleapis.com" >
+    < link  rel = "preconnect"  href = "https://fonts.gstatic.com"  crossorigin >
+    < link  href = "https://fonts.googleapis.com/css2?family=Inter:wght@400;700;900&family=Roboto:wght@400;700;900&family=Open+Sans:wght@400;700;900&family=Montserrat:wght@400;700;900&display=swap "  rel = "stylesheet " >
 
     <!-- QRCode.js -->
-    <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.1/build/qrcode.min.js"></script>
-    <script>
-        window.addEventListener('DOMContentLoaded', function() {
-            if (typeof QRCode === 'undefined') {
-                const script = document.createElement('script');
-                script.src = 'https://unpkg.com/qrcode@1.5.1/build/qrcode.min.js';
-                document.head.appendChild(script);
-            }
-        });
-    </script>
+    < script  src = " https://cdn.jsdelivr.net/npm/qrcode@1.5.1/build/qrcode.min.js " > </script>
+    <script>​​
+        window.addEventListener('DOMContentLoaded', function() {window.addEventListener('DOMContentLoaded', function() {
+            si (typeof QRCode === 'undefined') {if (typeof QRCode === 'undefined') {
+                const script = document.createElement('script');const script = document.createElement('script');
+                script.src = 'https://unpkg.com/qrcode@1.5.1/build/qrcode.min.js';script.src = 'https://unpkg.com/qrcode@1.5.1/build/qrcode.min.js';
+                documento.head.appendChild(script);document.head.appendChild(script);
+            }}
+        });});
+    </script>​​
     <!-- html2canvas -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    < script  src = " https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js " > </script>
     <!-- Supabase -->
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    < script  src = " https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2 " > </script>
     <!-- jsPDF (para el PDF de códigos) -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-    <!-- Supabase Client -->
-    <script>
-        const SUPABASE_URL = 'https://zbnuunaguciupyyzploq.supabase.co';
+    < script  src = " https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js " > </script>
+    <!-- Cliente de Supabase -->
+    <script>​​
+        const SUPABASE_URL = 'https://zbnuunaguciupyyzploq.supabase.co';const SUPABASE_URL = 'https://zbnuunaguciupyyzploq.supabase.co';
         const SUPABASE_ANON_KEY = 'sb_publishable_TbHxIMFoRE6_Nu8MEUmtvA_ubsi9qFB';
         const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
     </script>
