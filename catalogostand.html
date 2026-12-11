@@ -418,43 +418,51 @@
         let timerCierreNex = null;
 
         // 1. CARGA DE DATOS
-      async function cargarPabellones() {
-    try {
-        // 1. Leemos si viene un ID de feria por la URL
-        const urlParams = new URLSearchParams(window.location.search);
-        const feriaIdUrl = urlParams.get('feria');
-        
-        // 2. Si no viene por URL, usamos el ID de tu feria real (temporal para probar)
-        // Reemplaza 'TU-ID-DE-FERIA-REAL-AQUI' por el UUID que ves en tu tabla 'ferias' en Supabase.
-        const feriaId = feriaIdUrl || 'c9e0df54-daa5-4a05-9c14-ceeb8248cab5'; 
-
-        const { data, error } = await supabaseClient
-            .from('pabellones')
-            .select('*')
-            .eq('feria_id', feriaId); // <--- Ahora usa la variable dinámica
-
-        if (error) throw error;
-        
-        const contenedor = document.getElementById('contenedorPabellones');
-        contenedor.innerHTML = '';
-        
-        if (!data || data.length === 0) {
-            contenedor.innerHTML = '<p class="text-xs text-slate-500 font-bold">No hay pabellones creados para esta feria.</p>';
-            return;
+        function tablaInexistente(error) {
+            return !!error && (
+                error.code === 'PGRST205' ||
+                error.code === '42P01' ||
+                /Could not find the table|relation .* does not exist/i.test(error.message || '')
+            );
         }
 
-        data.forEach(pab => {
-            const boton = document.createElement('button');
-            boton.className = "bg-slate-800 text-white px-3 py-1.5 rounded-lg text-xs font-bold hover:bg-slate-700 transition";
-            boton.innerText = pab.nombre;
-            boton.onclick = () => entrarAlPabellon(pab.id, pab.nombre, pab.tipo);
-            contenedor.appendChild(boton);
-        });
-    } catch (error) { 
-        console.error('Error al cargar pabellones:', error); 
-        document.getElementById('contenedorPabellones').innerHTML = '<p class="text-xs text-red-500 font-bold">Error al cargar el catálogo.</p>';
-    }
-}
+        async function cargarPabellones() {
+            try {
+                const urlParams = new URLSearchParams(window.location.search);
+                const feriaId = urlParams.get('feria');
+                const contenedor = document.getElementById('contenedorPabellones');
+
+                if (!feriaId) {
+                    contenedor.innerHTML = '<p class="text-xs text-amber-600 font-bold">Falta el parámetro de feria. Escaneá el QR de la feria o abrí el catálogo desde el panel del organizador.</p>';
+                    return;
+                }
+
+                const { data, error } = await supabaseClient
+                    .from('pabellones')
+                    .select('*')
+                    .eq('feria_id', feriaId);
+
+                if (error) throw error;
+
+                contenedor.innerHTML = '';
+
+                if (!data || data.length === 0) {
+                    contenedor.innerHTML = '<p class="text-xs text-slate-500 font-bold">No hay pabellones creados para esta feria.</p>';
+                    return;
+                }
+
+                data.forEach(pab => {
+                    const boton = document.createElement('button');
+                    boton.className = "bg-slate-800 text-white px-3 py-1.5 rounded-lg text-xs font-bold hover:bg-slate-700 transition";
+                    boton.innerText = pab.nombre;
+                    boton.onclick = () => entrarAlPabellon(pab.id, pab.nombre, pab.tipo);
+                    contenedor.appendChild(boton);
+                });
+            } catch (error) {
+                console.error('Error al cargar pabellones:', error);
+                document.getElementById('contenedorPabellones').innerHTML = '<p class="text-xs text-red-500 font-bold">Error al cargar el catálogo.</p>';
+            }
+        }
         async function cargarStands(pabellonId) {
             const contenedor = document.getElementById('contenedorStands');
             contenedor.innerHTML = '<div class="loader col-span-4"></div>';
@@ -480,8 +488,13 @@
             const contenedor = document.getElementById('contenedorProductos');
             contenedor.innerHTML = '<div class="loader col-span-5"></div>';
             try {
-                // Buscamos al expositor y sus datos
-                const { data: expositores, error: errorExp } = await supabaseClient.from('standargentina').select('*').eq('stand_id', standId);
+                // Buscamos al expositor en la vista pública; si la migración no está aplicada, fallback legacy.
+                let { data: expositores, error: errorExp } = await supabaseClient.from('vw_expositores_publicos').select('*').eq('stand_id', standId);
+                if (errorExp && tablaInexistente(errorExp)) {
+                    const legacy = await supabaseClient.from('standargentina').select('*').eq('stand_id', standId);
+                    expositores = legacy.data;
+                    errorExp = legacy.error;
+                }
                 if (errorExp) throw errorExp;
                 if (expositores.length === 0) {
                     contenedor.innerHTML = '<p class="text-slate-500 text-xs col-span-5 text-center">Stand sin expositor.</p>';
@@ -507,7 +520,10 @@
                     boton.onclick = () => abrirPopupEtiqueta(prod);
                     contenedor.appendChild(boton);
                 });
-            } catch (error) { console.error('Error al cargar productos:', error); }
+            } catch (error) {
+                console.error('Error al cargar productos:', error);
+                contenedor.innerHTML = '<p class="text-red-500 text-xs col-span-5 text-center">No se pudo cargar el expositor.</p>';
+            }
         }
 
         // 2. LÓGICA POPUPS

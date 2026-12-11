@@ -245,8 +245,16 @@ DOCTYPE html>
                 <h2 class="text-xl font-extrabold text-slate-800 mb-2">📂 Gestor de Planos de la Feria</h2>
                 <p class="text-xs text-gray-500 mb-4">Subí tus planos a GitHub (Raw) o Drive y pegalos acá para tenerlos todos centralizados.</p>
 
-                <div class="bg-blue-50 border border-blue-200 rounded-lg p-3 mb-4 text-xs text-blue-800">
-                    💡 <strong>Tip:</strong> Para GitHub, subí la imagen al repo, hacé clic derecho > "Copy Raw file" y pegá ese link acá.
+                <div class="bg-blue-50 border border-blue-200 rounded-lg p-3 mb-4 text-xs text-blue-800 space-y-2">
+                    <p>💡 <strong>Tip:</strong> subí el archivo al repositorio, abrí el archivo en GitHub y usá "Raw" para copiar la URL que vas a pegar acá.</p>
+                    <div class="flex flex-wrap gap-2">
+                        <a href="https://github.com/QRProyectum26/QRPretium/upload/main" target="_blank" rel="noopener" class="inline-flex items-center gap-2 bg-slate-900 hover:bg-slate-800 text-white font-bold px-3 py-2 rounded-lg transition">
+                            <span>📤</span> Subir planos a GitHub
+                        </a>
+                        <a href="https://github.com/QRProyectum26/QRPretium" target="_blank" rel="noopener" class="inline-flex items-center gap-2 bg-white border border-blue-300 hover:border-blue-500 text-blue-700 font-bold px-3 py-2 rounded-lg transition">
+                            <span>📂</span> Abrir repositorio
+                        </a>
+                    </div>
                 </div>
 
                 <!-- Formulario para agregar un plano -->
@@ -1440,6 +1448,7 @@ DOCTYPE html>
                     <div>
                         <label class="block text-[11px] font-bold text-gray-600 uppercase mb-1">URL del Documento (PDF/Word/Drive)</label>
                         <input type="url" id="docUrl" required class="w-full px-3 py-2 border rounded-xl text-sm" placeholder="https://...">
+                        <p class="text-[10px] text-slate-500 mt-1">¿No tenés la URL? <a href="https://github.com/QRProyectum26/QRPretium/upload/main" target="_blank" rel="noopener" class="text-blue-600 font-bold hover:underline">Subí el archivo a GitHub</a> y pegá el link "Raw".</p>
                     </div>
 
                     <div>
@@ -1995,9 +2004,19 @@ DOCTYPE html>
     
   <!-- ================= SCRIPT ================= -->
     <script>
-         const SUPABASE_URL = 'https://zbnuunaguciupyyzploq.supabase.co';
+        const SUPABASE_URL = 'https://zbnuunaguciupyyzploq.supabase.co';
         const SUPABASE_ANON_KEY = 'sb_publishable_TbHxIMFoRE6_Nu8MEUmtvA_ubsi9qFB';
-        const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        const PANEL_TOKEN_KEY = 'qrpretiumPanelToken';
+        let supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        function setPanelToken(token) {
+            const opciones = token ? { global: { headers: { 'x-panel-token': token } } } : {};
+            supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, opciones);
+        }
+
+        function rpcInexistente(error) {
+            return !!error && (error.code === 'PGRST202' || /Could not find the function|function .* does not exist/i.test(error.message || ''));
+        }
 
         // Variables Globales
         let organizadorActual = null;
@@ -2024,6 +2043,14 @@ DOCTYPE html>
         };
 
         // ==================== LÓGICA GENERAL Y LOGIN ====================
+        async function aplicarSesionOrganizador(perfil) {
+            organizadorActual = perfil;
+            document.getElementById('nombreOrganizador').innerText = perfil.nombre_empresa || '';
+            await cargarFerias();
+            document.getElementById('seccionLogin').classList.add('hidden');
+            document.getElementById('seccionPanel').classList.remove('hidden');
+        }
+
         async function iniciarSesion(e) {
             e.preventDefault();
             const email = document.getElementById('loginEmail').value.trim();
@@ -2031,15 +2058,31 @@ DOCTYPE html>
             const errorDiv = document.getElementById('errorLogin');
             errorDiv.classList.add('hidden');
             try {
+                const { data: sesion, error: errorLogin } = await supabaseClient.rpc('login_organizador', { p_email: email, p_password: password });
+                if (errorLogin && !rpcInexistente(errorLogin)) throw errorLogin;
+
+                if (!errorLogin && sesion && sesion.token) {
+                    setPanelToken(sesion.token);
+                    try { sessionStorage.setItem(PANEL_TOKEN_KEY, sesion.token); } catch (e) {}
+                    const { data: perfil, error: errorPerfil } = await supabaseClient.rpc('panel_yo');
+                    if (errorPerfil || !perfil) throw errorPerfil || new Error('No se pudo cargar el perfil');
+                    await aplicarSesionOrganizador(perfil);
+                    return;
+                }
+
+                // Fallback: la migración RLS todavía no está aplicada.
                 const { data, error } = await supabaseClient.from('organizadores').select('*').eq('email', email).eq('password_hash', password).maybeSingle();
                 if (error) throw error;
-                if (!data) { errorDiv.innerText = 'Email o contraseña incorrectos.'; errorDiv.classList.remove('hidden'); return; }
-                organizadorActual = data;
-                document.getElementById('nombreOrganizador').innerText = data.nombre_empresa;
-                await cargarFerias();
-                document.getElementById('seccionLogin').classList.add('hidden');
-                document.getElementById('seccionPanel').classList.remove('hidden');
-            } catch (err) { errorDiv.innerText = 'Error de conexión: ' + err.message; errorDiv.classList.remove('hidden'); }
+                if (!data) {
+                    errorDiv.innerText = 'Email o contraseña incorrectos.';
+                    errorDiv.classList.remove('hidden');
+                    return;
+                }
+                await aplicarSesionOrganizador(data);
+            } catch (err) {
+                errorDiv.innerText = err.message || 'Error de conexión';
+                errorDiv.classList.remove('hidden');
+            }
         }
 
         function generarSlugAutomatico() {
@@ -2145,7 +2188,32 @@ DOCTYPE html>
         function toggleSidebar() { document.getElementById('sidebar').classList.toggle('cerrado'); }
         function abrirPopup(id) { document.getElementById(id).classList.add('activo'); }
         function cerrarPopup(id) { document.getElementById(id).classList.remove('activo'); }
-        function cerrarSesion() { location.reload(); }
+        async function cerrarSesion() {
+            try { await supabaseClient.rpc('cerrar_sesion_panel'); } catch (e) {}
+            try { sessionStorage.removeItem(PANEL_TOKEN_KEY); } catch (e) {}
+            location.reload();
+        }
+
+        async function restaurarSesionPanel() {
+            let token = '';
+            try { token = sessionStorage.getItem(PANEL_TOKEN_KEY) || ''; } catch (e) {}
+            if (!token) return;
+            setPanelToken(token);
+            try {
+                const { data: perfil, error } = await supabaseClient.rpc('panel_yo');
+                if (error || !perfil) throw error || new Error('Sesión vencida');
+                await aplicarSesionOrganizador(perfil);
+            } catch (e) {
+                setPanelToken('');
+                try { sessionStorage.removeItem(PANEL_TOKEN_KEY); } catch (err) {}
+            }
+        }
+
+        if (document.readyState === 'loading') {
+            window.addEventListener('DOMContentLoaded', restaurarSesionPanel);
+        } else {
+            restaurarSesionPanel();
+        }
 
         function mostrarModulo(modulo) {
             if (!feriaSeleccionada && modulo !== 'miOrganizacion' && modulo !== 'calendarios' && modulo !== 'agenda' && modulo !== 'contactos') { 
@@ -2205,12 +2273,12 @@ DOCTYPE html>
             try {
                 const { data, error } = await supabaseClient.from('pabellones').select('*').eq('feria_id', feriaSeleccionada.id).order('codigo', { ascending: true });
                 if (error) throw error;
-                let html = `<div class="flex justify-between items-center mb-4"><h3 class="text-lg font-bold text-slate-800">Planos y Pabellones</h3><div class="flex gap-2"><button onclick="abrirPopup('popupGestorPlanos')" class="bg-blue-600 hover:bg-blue-700 text-white font-bold px-3 py-1.5 rounded-xl text-sm shadow transition flex items-center gap-2">📂 Gestor de Planos</button><button onclick="abrirPopup('popupNuevoPabellon')" class="bg-verdeQR hover:bg-teal-700 text-white font-bold px-3 py-1.5 rounded-xl text-sm shadow transition flex items-center gap-2"><span style="font-size: 18px;">＋</span> Definir Pabellón/Salón </button></div></div>`;
+                let html = `<div class="flex justify-between items-center mb-4"><h3 class="text-lg font-bold text-slate-800">Planos y Pabellones</h3><div class="flex gap-2"><button onclick="abrirGestorPlanos()" class="bg-blue-600 hover:bg-blue-700 text-white font-bold px-3 py-1.5 rounded-xl text-sm shadow transition flex items-center gap-2">📂 Gestor de Planos</button><button onclick="abrirPopup('popupNuevoPabellon')" class="bg-verdeQR hover:bg-teal-700 text-white font-bold px-3 py-1.5 rounded-xl text-sm shadow transition flex items-center gap-2"><span style="font-size: 18px;">＋</span> Definir Pabellón/Salón </button></div></div>`;
                 
                 if (feriaSeleccionada.plano_url) {
                     html += `<div class="bg-white p-4 rounded-2xl shadow-sm border border-gray-200 mb-6 relative"><div class="flex justify-between items-center mb-2"><h4 class="text-sm font-bold text-slate-700">Mapa del Predio</h4><button id="btnMarcarPabellon" onclick="activarModoMarcar()" class="bg-naranja hover:bg-orange-600 text-white font-bold px-2 py-1 rounded-lg text-xs transition">📍 Marcar Pabellón</button></div><div id="mapaPredio" class="relative w-full h-[500px] bg-slate-100 rounded-xl overflow-hidden"><img src="${feriaSeleccionada.plano_url}" class="w-full h-full object-contain" id="imagenPlano"><div id="pinesPabellones" class="absolute inset-0 pointer-events-none"></div></div><p class="text-[10px] text-slate-500 mt-2 italic text-center">💡 Hacé clic en "Marcar Pabellón" y luego tocá sobre el plano para ubicarlo.</p></div>`;
                 } else {
-                    html += `<div class="bg-white p-6 rounded-2xl shadow-sm border border-gray-200 text-center text-slate-500 mb-6"><p>No hay un plano del predio subido aún.</p><button onclick="abrirPopup('popupGestorPlanos')" class="mt-2 text-blue-600 font-bold text-sm hover:underline">Subir el primer plano</button></div>`;
+                    html += `<div class="bg-white p-6 rounded-2xl shadow-sm border border-gray-200 text-center text-slate-500 mb-6"><p>No hay un plano del predio subido aún.</p><button onclick="abrirGestorPlanos()" class="mt-2 text-blue-600 font-bold text-sm hover:underline">Subir el primer plano</button></div>`;
                 }
                 
                 html += `<h3 class="text-lg font-bold text-slate-800 mb-3">Pabellones Creados</h3>`;
@@ -2242,7 +2310,8 @@ DOCTYPE html>
                                     <button onclick="abrirConfiguracionPabellon('${pab.id}')" class="bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold py-1.5 rounded-lg text-[10px] transition">⚙️ Configurar</button>
                                     <button onclick="verStandsPabellon('${pab.id}', '${pab.nombre}')" class="bg-naranja hover:bg-orange-600 text-white font-bold py-1.5 rounded-lg text-[10px] transition">👁️ Ver Stands</button>
                                     <button onclick="abrirAsignarStandsEnPlano('${pab.id}', '${pab.plano_interno_url || ''}')" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-1.5 rounded-lg text-[10px] transition ${tienePlanoInterno ? '' : 'opacity-50 cursor-not-allowed'}" ${tienePlanoInterno ? '' : 'disabled'}>📍 Asignar</button>
-                                    <button onclick="copiarLinkReserva('${feriaSeleccionada.slug_url}', '${pab.id}')" class="bg-emerald-100 hover:bg-emerald-200 text-emerald-700 font-bold py-1.5 rounded-lg text-[10px] transition">🔗 Link Reserva</button>
+                                    <button onclick="copiarLinkReserva('${feriaSeleccionada.slug_url}', '${pab.id}')" class="bg-emerald-100 hover:bg-emerald-200 text-emerald-700 font-bold py-1.5 rounded-lg text-[10px] transition">✉️ Invitar</button>
+                                    <button onclick="copiarLinkReservaPublica('${feriaSeleccionada.slug_url}', '${pab.id}')" class="bg-emerald-500 hover:bg-emerald-600 text-white font-bold py-1.5 rounded-lg text-[10px] transition col-span-2">🔗 Copiar Link Público de Reserva</button>
                                     <button onclick="abrirCatalogoPublico()" class="bg-blue-100 hover:bg-blue-200 text-blue-700 font-bold py-1.5 rounded-lg text-[10px] transition col-span-2">🌐 Ver Catálogo de esta Feria</button>
                                 </div>
                             </div>
@@ -2259,6 +2328,25 @@ DOCTYPE html>
         async function eliminarPabellon(pabellonId) {
             if (!confirm('¿Seguro que querés eliminar este pabellón? Se borrarán también sus stands.')) return;
             try {
+                const { data: stands, error: errorStands } = await supabaseClient
+                    .from('stands')
+                    .select('id')
+                    .eq('pabellon_id', pabellonId);
+                if (errorStands) throw errorStands;
+
+                const ids = (stands || []).map(s => s.id);
+                if (ids.length > 0) {
+                    const { count, error: errorAsig } = await supabaseClient
+                        .from('standargentina')
+                        .select('id', { count: 'exact', head: true })
+                        .in('stand_id', ids);
+                    if (errorAsig) throw errorAsig;
+                    if (count > 0) {
+                        alert('No se puede eliminar el pabellón: tiene expositores asignados. Reasigná o eliminá esos expositores primero.');
+                        return;
+                    }
+                }
+
                 await supabaseClient.from('stands').delete().eq('pabellon_id', pabellonId);
                 const { error } = await supabaseClient.from('pabellones').delete().eq('id', pabellonId);
                 if (error) throw error;
@@ -2371,27 +2459,137 @@ DOCTYPE html>
             const pabellonId = document.getElementById('configPabId').value;
             const filas = parseInt(document.getElementById('configPabFilas').value) || 5;
             const columnas = parseInt(document.getElementById('configPabColumnas').value) || 5;
+
+            if (!feriaSeleccionada) { alert('Seleccioná una feria primero.'); return; }
+            if (!pabellonId) { alert('No se identificó el pabellón.'); return; }
             if (filas < 1 || columnas < 1 || columnas > 26) { alert('Columnas entre 1 y 26.'); return; }
+
             try {
-                const payloadPab = { largo_metros: document.getElementById('configPabLargo').value || null, ancho_metros: document.getElementById('configPabAncho').value || null, superficie_m2: document.getElementById('configPabSuperficie').value || null, altura_metros: document.getElementById('configPabAltura').value || null, responsable: document.getElementById('configPabResponsable').value.trim() || null, punto_asistencia: document.getElementById('configPabAsistencia').value.trim() || null, notas_seguridad: document.getElementById('configPabSeguridad').value.trim() || null, cant_filas: filas, cant_columnas: columnas };
-                const { error: errorPab } = await supabaseClient.from('pabellones').update(payloadPab).eq('id', pabellonId);
-                if (errorPab) throw errorPab;
-                await supabaseClient.from('stands').delete().eq('pabellon_id', pabellonId);
-                const letrasColumnas = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
-                let standsGenerados = []; 
+                const { data: existentes, error: errorExistentes } = await supabaseClient
+                    .from('stands')
+                    .select('*')
+                    .eq('pabellon_id', pabellonId);
+                if (errorExistentes) throw errorExistentes;
+
+                const [asigFeria, asigPab] = await Promise.all([
+                    supabaseClient.from('standargentina').select('stand_id').eq('feria_id', feriaSeleccionada.id).not('stand_id', 'is', null),
+                    supabaseClient.from('standargentina').select('stand_id').eq('pabellon_id', pabellonId).not('stand_id', 'is', null)
+                ]);
+                if (asigFeria.error) throw asigFeria.error;
+                if (asigPab.error) throw asigPab.error;
+
+                const idsAsignados = new Set(
+                    [...(asigFeria.data || []), ...(asigPab.data || [])]
+                        .map(a => a.stand_id)
+                        .filter(Boolean)
+                );
+
+                const letras = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+                const deseados = [];
                 let contador = 1;
                 for (let f = 1; f <= filas; f++) {
                     for (let c = 0; c < columnas; c++) {
-                        const letraCol = letrasColumnas[c];
-                        const numStand = String(contador).padStart(3, '0');
-                        standsGenerados.push({ pabellon_id: pabellonId, numero: numStand, fila: String(f), columna: letraCol, codigo_etiqueta: `${letraCol}${f}-${numStand}` });
+                        const letra = letras[c];
+                        const numero = String(contador).padStart(3, '0');
+                        deseados.push({
+                            fila: String(f),
+                            columna: letra,
+                            numero: numero,
+                            codigo_etiqueta: `${letra}${f}-${numero}`,
+                            clave: `${f}|${letra}`
+                        });
                         contador++;
                     }
                 }
-                const { error: errorStands } = await supabaseClient.from('stands').insert(standsGenerados);
-                if (errorStands) throw errorStands;
+
+                const porClave = new Map();
+                (existentes || []).forEach(s => {
+                    porClave.set(`${String(s.fila)}|${s.columna}`, s);
+                });
+
+                const idsDeseados = new Set();
+                deseados.forEach(d => {
+                    const existente = porClave.get(d.clave);
+                    if (existente) idsDeseados.add(existente.id);
+                });
+                const fuera = (existentes || []).filter(s => !idsDeseados.has(s.id));
+                const fueraAsignados = fuera.filter(s => idsAsignados.has(s.id));
+
+                if (fueraAsignados.length > 0) {
+                    const codigos = fueraAsignados.map(s => s.codigo_etiqueta || s.numero || s.id).join(', ');
+                    alert(`No se puede reducir la grilla: estos stands tienen expositor asignado y quedarían fuera:\n\n${codigos}\n\nReasigná o eliminá esos expositores primero.`);
+                    return;
+                }
+
+                const nuevos = [];
+                const actualizados = [];
+                deseados.forEach(d => {
+                    const existente = porClave.get(d.clave);
+                    if (!existente) {
+                        nuevos.push({
+                            pabellon_id: pabellonId,
+                            numero: d.numero,
+                            fila: d.fila,
+                            columna: d.columna,
+                            codigo_etiqueta: d.codigo_etiqueta
+                        });
+                    } else if (
+                        String(existente.numero) !== d.numero ||
+                        existente.codigo_etiqueta !== d.codigo_etiqueta ||
+                        String(existente.fila) !== d.fila ||
+                        existente.columna !== d.columna
+                    ) {
+                        actualizados.push({
+                            id: existente.id,
+                            pabellon_id: pabellonId,
+                            numero: d.numero,
+                            fila: d.fila,
+                            columna: d.columna,
+                            codigo_etiqueta: d.codigo_etiqueta
+                        });
+                    }
+                });
+
+                const mantenidos = deseados.length - nuevos.length - actualizados.length;
+                const mensaje = `Se van a generar ${deseados.length} stands:\n` +
+                    `• ${nuevos.length} nuevos\n` +
+                    `• ${actualizados.length} actualizados\n` +
+                    `• ${mantenidos} se mantienen igual\n` +
+                    (fuera.length > 0 ? `• ${fuera.length} sin asignar se eliminarán\n` : '') +
+                    `\nSe conservan posiciones en el plano, estados y expositores asignados.\n\n¿Continuar?`;
+                if (!confirm(mensaje)) return;
+
+                if (nuevos.length > 0) {
+                    const { error } = await supabaseClient.from('stands').insert(nuevos);
+                    if (error) throw error;
+                }
+
+                if (actualizados.length > 0) {
+                    const { error } = await supabaseClient.from('stands').upsert(actualizados, { onConflict: 'id' });
+                    if (error) throw error;
+                }
+
+                if (fuera.length > 0) {
+                    const { error } = await supabaseClient.from('stands').delete().in('id', fuera.map(s => s.id));
+                    if (error) throw error;
+                }
+
+                const payloadPab = {
+                    largo_metros: document.getElementById('configPabLargo').value || null,
+                    ancho_metros: document.getElementById('configPabAncho').value || null,
+                    superficie_m2: document.getElementById('configPabSuperficie').value || null,
+                    altura_metros: document.getElementById('configPabAltura').value || null,
+                    responsable: document.getElementById('configPabResponsable').value.trim() || null,
+                    punto_asistencia: document.getElementById('configPabAsistencia').value.trim() || null,
+                    notas_seguridad: document.getElementById('configPabSeguridad').value.trim() || null,
+                    cant_filas: filas,
+                    cant_columnas: columnas
+                };
+                const { error: errorPab } = await supabaseClient.from('pabellones').update(payloadPab).eq('id', pabellonId);
+                if (errorPab) throw errorPab;
+
                 cerrarPopup('popupConfigPabellon');
-                alert(`✅ ${standsGenerados.length} stands generados.`);
+                alert(`✅ ${deseados.length} stands generados. ${nuevos.length} nuevos, ${actualizados.length} actualizados, ${fuera.length} eliminados.`);
                 mostrarModulo('feriaFisica');
             } catch (err) { alert('Error al guardar: ' + err.message); }
         }
@@ -2426,6 +2624,86 @@ DOCTYPE html>
                 alert('Plano interno guardado con éxito.');
                 abrirConfiguracionPabellon(pabellonId);
             } catch (err) { alert('Error: ' + err.message); }
+        }
+
+        async function abrirGestorPlanos() {
+            if (!feriaSeleccionada) { alert('Primero seleccioná una feria del menú lateral.'); return; }
+            abrirPopup('popupGestorPlanos');
+            await cargarPlanosFeria();
+        }
+
+        function urlSegura(valor) {
+            try {
+                const u = new URL(valor);
+                return (u.protocol === 'http:' || u.protocol === 'https:') ? u.href : '';
+            } catch (err) { return ''; }
+        }
+
+        async function cargarPlanosFeria() {
+            const contenedor = document.getElementById('listaPlanosFeria');
+            if (!contenedor) return;
+            contenedor.innerHTML = '<div class="text-center py-3"><div class="loader"></div></div>';
+            try {
+                const { data, error } = await supabaseClient.from('planos_feria').select('*').eq('feria_id', feriaSeleccionada.id).order('nombre', { ascending: true });
+                if (error) throw error;
+                contenedor.innerHTML = '';
+                if (!data || data.length === 0) {
+                    contenedor.innerHTML = '<p class="text-xs text-slate-500 italic">No hay planos cargados todavía.</p>';
+                    return;
+                }
+                data.forEach(plano => {
+                    const fila = document.createElement('div');
+                    fila.className = 'flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2';
+                    const info = document.createElement('div');
+                    info.className = 'min-w-0';
+                    const nombre = document.createElement('p');
+                    nombre.className = 'text-xs font-bold text-slate-800 truncate';
+                    nombre.textContent = plano.nombre || 'Sin nombre';
+                    const tipo = document.createElement('p');
+                    tipo.className = 'text-[10px] text-slate-500 uppercase';
+                    tipo.textContent = plano.tipo || 'otro';
+                    info.appendChild(nombre);
+                    info.appendChild(tipo);
+                    const enlace = document.createElement('a');
+                    enlace.textContent = 'Abrir';
+                    enlace.target = '_blank';
+                    enlace.rel = 'noopener';
+                    const href = urlSegura(plano.url);
+                    if (href) {
+                        enlace.href = href;
+                        enlace.className = 'text-[10px] font-bold text-blue-600 hover:underline flex-shrink-0';
+                    } else {
+                        enlace.className = 'text-[10px] font-bold text-slate-400 flex-shrink-0';
+                    }
+                    fila.appendChild(info);
+                    fila.appendChild(enlace);
+                    contenedor.appendChild(fila);
+                });
+            } catch (err) {
+                contenedor.innerHTML = `<p class="text-xs text-red-500">Error al cargar planos: ${err.message}</p>`;
+            }
+        }
+
+        async function guardarPlanoFeria(e) {
+            e.preventDefault();
+            if (!feriaSeleccionada) { alert('Primero seleccioná una feria del menú lateral.'); return; }
+            const nombre = document.getElementById('gpNombre').value.trim();
+            const tipo = document.getElementById('gpTipo').value;
+            const url = document.getElementById('gpUrl').value.trim();
+            if (!nombre || !urlSegura(url)) { alert('Ingresá un nombre y una URL válida (http o https).'); return; }
+            try {
+                const { error } = await supabaseClient.from('planos_feria').insert([{ feria_id: feriaSeleccionada.id, nombre: nombre, tipo: tipo, url: url }]);
+                if (error) throw error;
+                if (tipo === 'predio') {
+                    const { error: errorFeria } = await supabaseClient.from('ferias').update({ plano_url: url }).eq('id', feriaSeleccionada.id);
+                    if (errorFeria) throw errorFeria;
+                    feriaSeleccionada.plano_url = url;
+                }
+                document.getElementById('gpNombre').value = '';
+                document.getElementById('gpUrl').value = '';
+                await cargarPlanosFeria();
+                alert('✅ Plano agregado al repositorio.');
+            } catch (err) { alert('Error al guardar el plano: ' + err.message); }
         }
 
         async function abrirAsignarStandsEnPlano(pabellonId, planoUrl) {
@@ -2505,8 +2783,28 @@ DOCTYPE html>
             } catch (err) { alert('Error al asignar: ' + err.message); }
         }
 
-        function abrirFormularioExpositor(standId) {
-            alert(`Próximamente: Formulario de expositor para el stand ID: ${standId}`);
+        async function abrirFormularioExpositor(standId) {
+            try {
+                const { data: ocupantes, error } = await supabaseClient
+                    .from('standargentina')
+                    .select('empresa_stand, estado_registro')
+                    .eq('stand_id', standId)
+                    .limit(1);
+                if (error) throw error;
+
+                if (ocupantes && ocupantes.length > 0) {
+                    const exp = ocupantes[0];
+                    alert(`El stand ya está asignado a ${exp.empresa_stand || 'un expositor'} (${exp.estado_registro || 'sin estado'}).`);
+                    return;
+                }
+
+                await abrirPopupNuevoExpositor();
+                const select = document.getElementById('expStandId');
+                select.value = standId;
+                if (select.value !== standId) {
+                    alert('El stand no está disponible para asignar.');
+                }
+            } catch (err) { alert('Error al abrir el expositor: ' + err.message); }
         }
 
         // ==================== MÓDULO EXPOSITORES ====================
@@ -2576,7 +2874,8 @@ DOCTYPE html>
                     `;
                 } else {
                     botonesAccion = `
-                        ${exp.token_acceso ? `<button onclick="copiarLinkMagico('${exp.token_acceso}')" class="bg-blue-100 hover:bg-blue-200 text-blue-700 font-bold py-1 px-2 rounded text-[10px]">🔗 Copiar Link</button>` : `<button onclick="generarLinkMagico(${exp.id})" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-1 px-2 rounded text-[10px]">Generar Link</button>`}
+                        ${exp.token_acceso ? `<button onclick="copiarLinkAcceso('${exp.token_acceso}')" class="bg-emerald-100 hover:bg-emerald-200 text-emerald-700 font-bold py-1 px-2 rounded text-[10px]">🔑 Acceso</button>` : ''}
+                        ${exp.token_acceso ? `<button onclick="copiarLinkMagico('${exp.token_acceso}', '${exp.pabellon_id || ''}')" class="bg-blue-100 hover:bg-blue-200 text-blue-700 font-bold py-1 px-2 rounded text-[10px] ml-1">🔗 Link Reserva</button>` : `<button onclick="generarLinkMagico(${exp.id})" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-1 px-2 rounded text-[10px]">Generar Link</button>`}
                         <button onclick="eliminarExpositor(${exp.id})" class="bg-red-100 hover:bg-red-200 text-red-700 font-bold py-1 px-2 rounded text-[10px] ml-1">Borrar</button>
                     `;
                 }
@@ -2601,30 +2900,110 @@ DOCTYPE html>
                     if (error) console.error('Error enviando mail:', error);
                     else console.log('Mail enviado:', data);
                 });
-                alert('✅ Expositor aprobado con éxito. Se le ha enviado el mail de acceso.');
+                alert('✅ Expositor aprobado con éxito. Se intentó enviar el mail de acceso.' + (exp.token_acceso ? `\n\nLink de acceso: https://qrpretium.com.ar/adminstand.html?token=${exp.token_acceso}` : ''));
                 cargarModuloExpositores(document.getElementById('areaTrabajo'));
             } catch (err) { alert('Error al aprobar: ' + err.message); }
         }
 
         async function abrirPopupNuevoExpositor() {
-            document.getElementById('expNombre').value = ''; document.getElementById('expCuit').value = ''; document.getElementById('expMail').value = ''; document.getElementById('expRubro').value = ''; document.getElementById('expProductos').value = '';
-            const select = document.getElementById('expStandId'); select.innerHTML = '<option value="">Cargando...</option>';
+            document.getElementById('expNombre').value = '';
+            document.getElementById('expCuit').value = '';
+            document.getElementById('expMail').value = '';
+            document.getElementById('expRubro').value = '';
+            document.getElementById('expProductos').value = '';
+
+            const select = document.getElementById('expStandId');
+            select.innerHTML = '<option value="">Cargando...</option>';
+
             try {
-                const { data, error } = await supabaseClient.from('stands').select('id, numero, codigo_etiqueta').eq('pabellon_id', feriaSeleccionada.id);
+                const { data: pabellones, error: errorPab } = await supabaseClient
+                    .from('pabellones')
+                    .select('id, nombre, codigo')
+                    .eq('feria_id', feriaSeleccionada.id)
+                    .order('codigo', { ascending: true });
+                if (errorPab) throw errorPab;
+
+                const ids = (pabellones || []).map(p => p.id);
+                if (ids.length === 0) {
+                    select.innerHTML = '<option value="">No hay pabellones en esta feria</option>';
+                    abrirPopup('popupNuevoExpositor');
+                    return;
+                }
+
+                const { data: stands, error } = await supabaseClient
+                    .from('stands')
+                    .select('id, numero, codigo_etiqueta, pabellon_id, estado')
+                    .in('pabellon_id', ids)
+                    .order('numero', { ascending: true });
                 if (error) throw error;
+
+                const nombrePab = {};
+                (pabellones || []).forEach(p => { nombrePab[p.id] = p.nombre || p.codigo || 'Pabellón'; });
+
+                const libres = (stands || []).filter(s => !s.estado || s.estado === 'libre');
                 select.innerHTML = '<option value="">Seleccioná un stand...</option>';
-                if (data && data.length > 0) { data.forEach(stand => { select.innerHTML += `<option value="${stand.id}">${stand.codigo_etiqueta || stand.numero}</option>`; }); }
-                else { select.innerHTML = '<option value="">No hay stands disponibles</option>'; }
-            } catch (err) { console.error(err); }
+                libres.forEach(stand => {
+                    const opt = document.createElement('option');
+                    opt.value = stand.id;
+                    opt.dataset.pabellon = stand.pabellon_id;
+                    opt.textContent = `${nombrePab[stand.pabellon_id] || 'Pabellón'} · ${stand.codigo_etiqueta || stand.numero}`;
+                    select.appendChild(opt);
+                });
+
+                if (libres.length === 0) {
+                    select.innerHTML = '<option value="">No hay stands libres</option>';
+                }
+            } catch (err) {
+                console.error(err);
+                select.innerHTML = '<option value="">Error al cargar stands</option>';
+            }
             abrirPopup('popupNuevoExpositor');
         }
 
         async function guardarNuevoExpositor(e) {
             e.preventDefault();
-            const payload = { feria_id: feriaSeleccionada.id, empresa_stand: document.getElementById('expNombre').value.trim(), cuit: document.getElementById('expCuit').value.trim(), mail: document.getElementById('expMail').value.trim(), rubro: document.getElementById('expRubro').value.trim(), productos_servicios: document.getElementById('expProductos').value.trim(), stand_id: document.getElementById('expStandId').value, estado_registro: 'pendiente' };
+            const select = document.getElementById('expStandId');
+            const standId = select.value;
+            const pabellonId = select.selectedOptions[0] ? select.selectedOptions[0].dataset.pabellon : null;
+
+            if (!standId || !pabellonId) {
+                alert('Seleccioná un stand válido.');
+                return;
+            }
+
             try {
+                const { data: standActual, error: errorStand } = await supabaseClient
+                    .from('stands')
+                    .select('estado')
+                    .eq('id', standId)
+                    .maybeSingle();
+                if (errorStand) throw errorStand;
+                if (!standActual || (standActual.estado && standActual.estado !== 'libre')) {
+                    alert('Ese stand ya no está libre. Recargá la lista.');
+                    return;
+                }
+
+                const payload = {
+                    feria_id: feriaSeleccionada.id,
+                    pabellon_id: pabellonId,
+                    empresa_stand: document.getElementById('expNombre').value.trim(),
+                    cuit: document.getElementById('expCuit').value.trim(),
+                    mail: document.getElementById('expMail').value.trim(),
+                    rubro: document.getElementById('expRubro').value.trim(),
+                    productos_servicios: document.getElementById('expProductos').value.trim(),
+                    stand_id: standId,
+                    estado_registro: 'pendiente'
+                };
+
                 const { error } = await supabaseClient.from('standargentina').insert([payload]);
                 if (error) throw error;
+
+                const { error: errorReserva } = await supabaseClient
+                    .from('stands')
+                    .update({ estado: 'reservado' })
+                    .eq('id', standId);
+                if (errorReserva) throw errorReserva;
+
                 cerrarPopup('popupNuevoExpositor');
                 cargarModuloExpositores(document.getElementById('areaTrabajo'));
                 alert('Expositor creado con éxito');
@@ -2637,21 +3016,44 @@ DOCTYPE html>
                 const { error } = await supabaseClient.from('standargentina').update({ token_acceso: token, estado_registro: 'activo' }).eq('id', expositorId);
                 if (error) throw error;
                 cargarModuloExpositores(document.getElementById('areaTrabajo'));
-                alert(`✅ Link generado: ${token}`);
+                alert(`✅ Link generado: ${token}\nAcceso al panel: https://qrpretium.com.ar/adminstand.html?token=${token}`);
             } catch (err) { alert('Error: ' + err.message); }
         }
 
-        function copiarLinkMagico(token) {
+        function copiarLinkMagico(token, pabellonId) {
+            if (!pabellonId) { alert('Este expositor no tiene pabellón asignado. Asignalo antes de copiar el link de reserva.'); return; }
             const slug = feriaSeleccionada ? feriaSeleccionada.slug_url : '';
-            const url = `https://qrpretium.com.ar/reserva-stand.html?token=${token}&feria=${slug}`;
+            const url = `https://qrpretium.com.ar/reserva-stand.html?token=${token}&feria=${slug}&pabellon=${pabellonId}`;
             navigator.clipboard.writeText(url).then(() => { alert(`✅ Link copiado:\n${url}`); }).catch(() => { prompt('Copiá este link manualmente:', url); });
+        }
+
+        function copiarLinkAcceso(token) {
+            const url = `https://qrpretium.com.ar/adminstand.html?token=${encodeURIComponent(token)}`;
+            navigator.clipboard.writeText(url).then(() => { alert(`✅ Link de acceso copiado:\n${url}`); }).catch(() => { prompt('Copiá este link manualmente:', url); });
         }
 
         async function eliminarExpositor(expositorId) {
             if (!confirm('¿Seguro que querés eliminar este expositor?')) return;
             try {
+                const { data: exp } = await supabaseClient
+                    .from('standargentina')
+                    .select('stand_id')
+                    .eq('id', expositorId)
+                    .maybeSingle();
+
                 const { error } = await supabaseClient.from('standargentina').delete().eq('id', expositorId);
                 if (error) throw error;
+
+                if (exp && exp.stand_id) {
+                    const { count, error: errorCount } = await supabaseClient
+                        .from('standargentina')
+                        .select('id', { count: 'exact', head: true })
+                        .eq('stand_id', exp.stand_id);
+                    if (!errorCount && count === 0) {
+                        await supabaseClient.from('stands').update({ estado: 'libre' }).eq('id', exp.stand_id);
+                    }
+                }
+
                 cargarModuloExpositores(document.getElementById('areaTrabajo'));
             } catch (err) { alert('Error: ' + err.message); }
         }
@@ -2664,6 +3066,39 @@ DOCTYPE html>
             document.getElementById('invitarPabNombre').innerText = pab ? `Pabellón: ${pab.nombre}` : 'Pabellón';
             await cargarActoresParaInvitar();
             abrirPopup('popupInvitarActores');
+        }
+
+        function copiarLinkReservaPublica(slugFeria, pabellonId) {
+            const url = `https://qrpretium.com.ar/seleccionar-stand.html?feria=${encodeURIComponent(slugFeria)}&pabellon=${encodeURIComponent(pabellonId)}`;
+            navigator.clipboard.writeText(url).then(() => {
+                alert(`✅ Link público copiado:\n${url}`);
+            }).catch(() => {
+                prompt('Copiá este link manualmente:', url);
+            });
+        }
+
+        async function cargarDestinatariosMensaje() {
+            const select = document.getElementById('comDestinatarioId');
+            if (!select) return;
+            select.innerHTML = '<option value="">Todos los expositores de la feria</option>';
+            if (!feriaSeleccionada) return;
+            try {
+                const { data, error } = await supabaseClient
+                    .from('standargentina')
+                    .select('id, empresa_stand')
+                    .eq('feria_id', feriaSeleccionada.id)
+                    .in('estado_registro', ['activo', 'pendiente'])
+                    .order('empresa_stand', { ascending: true });
+                if (error) throw error;
+                (data || []).forEach(exp => {
+                    const opt = document.createElement('option');
+                    opt.value = exp.id;
+                    opt.textContent = exp.empresa_stand || 'Expositor';
+                    select.appendChild(opt);
+                });
+            } catch (err) {
+                console.error('Error al cargar destinatarios:', err);
+            }
         }
 
         function abrirCatalogoPublico() {
@@ -3234,6 +3669,36 @@ DOCTYPE html>
                     `;
                 });
             } catch (err) { contenedor.innerHTML = `<p class="text-red-500 text-xs">Error: ${err.message}</p>`; }
+        }
+
+        function abrirPopupNuevoPlanoMant() {
+            if (!categoriaMantenimientoSeleccionada) { alert('Seleccioná una categoría primero.'); return; }
+            document.getElementById('planoMantNombre').value = '';
+            document.getElementById('planoMantUrl').value = '';
+            abrirPopup('popupNuevoPlanoMant');
+        }
+
+        async function guardarPlanoMant(e) {
+            e.preventDefault();
+            if (!categoriaMantenimientoSeleccionada) { alert('Seleccioná una categoría primero.'); return; }
+            const nombre = document.getElementById('planoMantNombre').value.trim();
+            const url = document.getElementById('planoMantUrl').value.trim();
+            if (!nombre || !urlSegura(url)) { alert('Ingresá un nombre y una URL válida (http o https).'); return; }
+            try {
+                const { error } = await supabaseClient.from('planos_mantenimiento').insert([{ categoria_id: categoriaMantenimientoSeleccionada.id, nombre_plano: nombre, url_plano: url }]);
+                if (error) throw error;
+                cerrarPopup('popupNuevoPlanoMant');
+                await cargarPlanosMantenimiento(categoriaMantenimientoSeleccionada.id);
+            } catch (err) { alert('Error al guardar el plano: ' + err.message); }
+        }
+
+        async function eliminarPlanoMant(id) {
+            if (!confirm('¿Eliminar este plano?')) return;
+            try {
+                const { error } = await supabaseClient.from('planos_mantenimiento').delete().eq('id', id);
+                if (error) throw error;
+                if (categoriaMantenimientoSeleccionada) await cargarPlanosMantenimiento(categoriaMantenimientoSeleccionada.id);
+            } catch (err) { alert('Error al eliminar el plano: ' + err.message); }
         }
 
         function abrirPopupNuevoItemMantenimiento() {
@@ -3820,6 +4285,9 @@ DOCTYPE html>
             area.innerHTML = `
                 <div class="flex h-full gap-4">
                     <div class="w-1/4 bg-white rounded-2xl shadow-sm border border-gray-200 p-4 flex flex-col h-[calc(100vh-140px)]">
+                        <a href="https://github.com/QRProyectum26/QRPretium/upload/main" target="_blank" rel="noopener" class="flex items-center justify-center gap-1 bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold px-2 py-2 rounded-lg mb-3 transition">
+                            <span>📤</span> Subir documentos a GitHub
+                        </a>
                         <h3 class="text-sm font-bold text-slate-800 mb-4">Categorías</h3>
                         <div id="listaDocumentacion" class="flex-1 overflow-y-auto space-y-1"></div>
                     </div>
@@ -4520,6 +4988,13 @@ DOCTYPE html>
                             </div>
                         </div>
                         <div>
+                            <label class="block text-[10px] font-bold text-gray-600 uppercase mb-1">Destinatario individual (opcional)</label>
+                            <select id="comDestinatarioId" class="w-full px-3 py-2 border rounded-xl text-sm">
+                                <option value="">Todos los expositores de la feria</option>
+                            </select>
+                            <p class="text-[10px] text-slate-500 mt-1">Si elegís uno, solo ese expositor verá el mensaje.</p>
+                        </div>
+                        <div>
                             <label class="block text-[10px] font-bold text-gray-600 uppercase mb-1">Destinatarios Manuales (Opcional - ej: mails separados por coma)</label>
                             <input type="text" id="comDestinatarios" class="w-full px-3 py-2 border rounded-xl text-sm" placeholder="Ej: juan@mail.com, maria@mail.com">
                         </div>
@@ -4542,6 +5017,7 @@ DOCTYPE html>
                     </form>
                 </div>
             `;
+            cargarDestinatariosMensaje();
         }
 
         function cerrarFormularioRedactar() {
@@ -4556,18 +5032,22 @@ DOCTYPE html>
 
         async function guardarNuevoMensaje(e) {
             e.preventDefault();
+            const destinatarioExpositorId = document.getElementById('comGrupo').value === 'Expositores'
+                ? (document.getElementById('comDestinatarioId')?.value || null)
+                : null;
             const payload = {
                 organizador_id: organizadorActual.id,
                 feria_id: feriaSeleccionada ? feriaSeleccionada.id : null,
                 tipo_mensaje: document.getElementById('comTipoMensaje').value,
                 semaforo: document.getElementById('comSemaforo').value,
                 grupo_destinatario: document.getElementById('comGrupo').value,
+                ...(destinatarioExpositorId ? { destinatario_expositor_id: destinatarioExpositorId } : {}),
                 tipo_canal: document.getElementById('comCanal').value,
                 destinatarios_manuales: document.getElementById('comDestinatarios').value.trim(),
                 asunto: document.getElementById('comAsunto').value.trim(),
                 cuerpo_mensaje: document.getElementById('comCuerpo').value.trim(),
                 adjunto_url: document.getElementById('comAdjunto').value.trim() || null,
-                leido: true
+                leido: document.getElementById('comTipoMensaje').value !== 'saliente'
             };
             try {
                 const { error } = await supabaseClient.from('comunicaciones').insert([payload]);
@@ -5465,6 +5945,13 @@ DOCTYPE html>
                             </div>
                         </div>
                         <div>
+                            <label class="block text-[10px] font-bold text-gray-600 uppercase mb-1">Destinatario individual (opcional)</label>
+                            <select id="comDestinatarioId" class="w-full px-3 py-2 border rounded-xl text-sm">
+                                <option value="">Todos los expositores de la feria</option>
+                            </select>
+                            <p class="text-[10px] text-slate-500 mt-1">Si elegís uno, solo ese expositor verá el mensaje.</p>
+                        </div>
+                        <div>
                             <label class="block text-[10px] font-bold text-gray-600 uppercase mb-1">Destinatarios Manuales (Opcional - ej: mails separados por coma)</label>
                             <input type="text" id="comDestinatarios" class="w-full px-3 py-2 border rounded-xl text-sm" placeholder="Ej: juan@mail.com, maria@mail.com">
                         </div>
@@ -5487,6 +5974,7 @@ DOCTYPE html>
                     </form>
                 </div>
             `;
+            cargarDestinatariosMensaje();
         }
 
         function cerrarFormularioRedactar() {
@@ -5501,18 +5989,22 @@ DOCTYPE html>
 
         async function guardarNuevoMensaje(e) {
             e.preventDefault();
+            const destinatarioExpositorId = document.getElementById('comGrupo').value === 'Expositores'
+                ? (document.getElementById('comDestinatarioId')?.value || null)
+                : null;
             const payload = {
                 organizador_id: organizadorActual.id,
                 feria_id: feriaSeleccionada ? feriaSeleccionada.id : null,
                 tipo_mensaje: document.getElementById('comTipoMensaje').value,
                 semaforo: document.getElementById('comSemaforo').value,
                 grupo_destinatario: document.getElementById('comGrupo').value,
+                ...(destinatarioExpositorId ? { destinatario_expositor_id: destinatarioExpositorId } : {}),
                 tipo_canal: document.getElementById('comCanal').value,
                 destinatarios_manuales: document.getElementById('comDestinatarios').value.trim(),
                 asunto: document.getElementById('comAsunto').value.trim(),
                 cuerpo_mensaje: document.getElementById('comCuerpo').value.trim(),
                 adjunto_url: document.getElementById('comAdjunto').value.trim() || null,
-                leido: true
+                leido: document.getElementById('comTipoMensaje').value !== 'saliente'
             };
             try {
                 const { error } = await supabaseClient.from('comunicaciones').insert([payload]);

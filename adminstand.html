@@ -71,12 +71,17 @@
     <div id="seccionLogin" class="max-w-md mx-auto mt-16 p-6 bg-white rounded-2xl shadow-xl border border-gray-200">
         <div class="text-center mb-6">
             <h1 class="text-2xl font-black text-slate-800 tracking-tight">QRPretium <span class="text-verdeQR">Expo</span></h1>
-            <p class="text-xs text-gray-500 mt-1">Ingresá tu CUIT para gestionar tu Stand</p>
+            <p class="text-xs text-gray-500 mt-1">Ingresá con el link de acceso que te envió el organizador o con tu email y contraseña.</p>
         </div>
         <form onsubmit="iniciarSesion(event)" class="space-y-4">
-             <div>
-                <label class="block text-xs font-bold text-gray-700 uppercase mb-1">CUIT / CUIL / NIT del Expositor</label>
-                <input type="text" id="loginCuit" required placeholder="Ej: 20000000001" 
+            <div>
+                <label class="block text-xs font-bold text-gray-700 uppercase mb-1">Email</label>
+                <input type="email" id="loginEmail" required placeholder="ejemplo@empresa.com"
+                    class="w-full px-4 py-2.5 rounded-xl border border-gray-300 focus:outline-none focus:ring-2 focus:ring-verdeQR text-sm">
+            </div>
+            <div>
+                <label class="block text-xs font-bold text-gray-700 uppercase mb-1">Contraseña</label>
+                <input type="password" id="loginPassword" required placeholder="Tu contraseña"
                     class="w-full px-4 py-2.5 rounded-xl border border-gray-300 focus:outline-none focus:ring-2 focus:ring-verdeQR text-sm">
             </div>
             <div id="errorLogin" class="text-red-600 text-xs text-center font-bold hidden p-3 bg-red-50 rounded-lg border border-red-200 leading-relaxed"></div>
@@ -94,7 +99,7 @@
                     <div class="text-center md:text-left">
                         <h1 id="adminNombreEmpresa" class="text-2xl font-extrabold uppercase tracking-wide">Cargando...</h1>
                         <div class="flex items-center justify-center md:justify-start gap-2 mt-1 text-xs">
-                            <span class="text-slate-300 font-medium">CUIT/CUIL/NIT: <span id="adminCuit"></span></span>
+                            <span class="text-slate-300 font-medium">Email: <span id="adminMail"></span></span>
                             <span class="text-slate-400">|</span>
                             <span class="text-naranja font-black text-sm" id="adminStandInfo">Stand</span>
                         </div>
@@ -595,10 +600,19 @@
     <script>
         const SUPABASE_URL = 'https://zbnuunaguciupyyzploq.supabase.co';
         const SUPABASE_ANON_KEY = 'sb_publishable_TbHxIMFoRE6_Nu8MEUmtvA_ubsi9qFB';
-        const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        const STAND_SESSION_KEY = 'qrpretiumStandSession';
+        let supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        function setPanelToken(token) {
+            const opciones = token ? { global: { headers: { 'x-panel-token': token } } } : {};
+            supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, opciones);
+        }
+
+        function rpcInexistente(error) {
+            return !!error && (error.code === 'PGRST202' || /Could not find the function|function .* does not exist/i.test(error.message || ''));
+        }
 
         let expositorActual = null;
-        let cuitActual = '';
         let productosLista = [];
         let categoriasTemporales = [];
         let colorFondoSeleccionado = '#0f172a';
@@ -612,44 +626,130 @@
         ];
 
         // 1. INICIAR SESIÓN
+        async function aplicarSesionExpositor(perfil, sessionToken) {
+            setPanelToken(sessionToken);
+            try { sessionStorage.setItem(STAND_SESSION_KEY, sessionToken); } catch (e) {}
+            if (window.location.search) window.history.replaceState({}, '', window.location.pathname);
+            expositorActual = perfil;
+            await cargarPanel();
+        }
+
         async function iniciarSesion(e) {
             e.preventDefault();
-            
-            // Limpiamos el CUIT de espacios, guiones, puntos y comillas
-            const cuitInput = document.getElementById('loginCuit').value.trim();
-            const cuitLimpio = cuitInput.replace(/['"]/g, '').replace(/[-.\s]/g, '');
-            
+
+            const email = document.getElementById('loginEmail').value.trim().toLowerCase();
+            const password = document.getElementById('loginPassword').value;
+
             const errorDiv = document.getElementById('errorLogin');
             errorDiv.classList.add('hidden');
 
             try {
+                const { data: sesion, error: errorLogin } = await supabaseClient.rpc('login_expositor_password', { p_email: email, p_password: password });
+                if (errorLogin && !rpcInexistente(errorLogin)) throw errorLogin;
+
+                if (!errorLogin && sesion && sesion.token) {
+                    setPanelToken(sesion.token);
+                    const { data: perfil, error: errorPerfil } = await supabaseClient.rpc('panel_yo');
+                    if (errorPerfil || !perfil) throw errorPerfil || new Error('No se pudo cargar el perfil');
+                    await aplicarSesionExpositor(perfil, sesion.token);
+                    return;
+                }
+
+                // Fallback: la migración RLS todavía no está aplicada.
                 const { data, error } = await supabaseClient
                     .from('standargentina')
                     .select('*, stands(numero, pabellon_id)')
-                    .eq('cuit', cuitLimpio) // Usamos el CUIT limpio
+                    .eq('mail', email)
+                    .eq('password', password)
                     .maybeSingle();
 
                 if (error) throw error;
                 if (!data) {
-                    errorDiv.innerText = 'CUIT no encontrado. Verificá tus datos.';
+                    errorDiv.innerText = 'Email o contraseña incorrectos';
                     errorDiv.classList.remove('hidden');
                     return;
                 }
                 expositorActual = data;
-                cuitActual = cuitLimpio; // Guardamos el CUIT limpio
                 await cargarPanel();
             } catch (err) {
-                errorDiv.innerText = 'Error de conexión: ' + err.message;
+                errorDiv.innerText = err.message || 'Error de conexión';
                 errorDiv.classList.remove('hidden');
             }
         }
-        // 2. CARGAR PANEL
+
+        async function iniciarSesionPorToken(tokenAcceso) {
+            const errorDiv = document.getElementById('errorLogin');
+            errorDiv.classList.add('hidden');
+            try {
+                const { data: sesion, error: errorLogin } = await supabaseClient.rpc('login_expositor_token', { p_token: tokenAcceso });
+                if (errorLogin && !rpcInexistente(errorLogin)) throw errorLogin;
+
+                if (!errorLogin && sesion && sesion.token) {
+                    setPanelToken(sesion.token);
+                    const { data: perfil, error: errorPerfil } = await supabaseClient.rpc('panel_yo');
+                    if (errorPerfil || !perfil) throw errorPerfil || new Error('No se pudo cargar el perfil');
+                    await aplicarSesionExpositor(perfil, sesion.token);
+                    return;
+                }
+
+                // Fallback: la migración RLS todavía no está aplicada.
+                const { data, error } = await supabaseClient
+                    .from('standargentina')
+                    .select('*, stands(numero, pabellon_id)')
+                    .eq('token_acceso', tokenAcceso)
+                    .maybeSingle();
+                if (error) throw error;
+                if (!data) {
+                    errorDiv.innerText = 'El link de acceso no es válido. Ingresá con tu email y contraseña.';
+                    errorDiv.classList.remove('hidden');
+                    return;
+                }
+                expositorActual = data;
+                if (window.location.search) window.history.replaceState({}, '', window.location.pathname);
+                await cargarPanel();
+            } catch (err) {
+                errorDiv.innerText = err.message || 'Error de conexión';
+                errorDiv.classList.remove('hidden');
+            }
+        }
+
+        async function restaurarSesionExpositor() {
+            let sessionToken = '';
+            try { sessionToken = sessionStorage.getItem(STAND_SESSION_KEY) || ''; } catch (e) {}
+            if (!sessionToken) return;
+            setPanelToken(sessionToken);
+            try {
+                const { data: perfil, error } = await supabaseClient.rpc('panel_yo');
+                if (error || !perfil) throw error || new Error('Sesión vencida');
+                expositorActual = perfil;
+                await cargarPanel();
+            } catch (e) {
+                setPanelToken('');
+                try { sessionStorage.removeItem(STAND_SESSION_KEY); } catch (err) {}
+            }
+        }
+
+        function iniciarDesdeUrlOSesion() {
+            const tokenUrl = new URLSearchParams(window.location.search).get('token');
+            if (tokenUrl) {
+                iniciarSesionPorToken(tokenUrl.trim());
+                return;
+            }
+            restaurarSesionExpositor();
+        }
+
+        if (document.readyState === 'loading') {
+            window.addEventListener('DOMContentLoaded', iniciarDesdeUrlOSesion);
+        } else {
+            iniciarDesdeUrlOSesion();
+        }
+
         async function cargarPanel() {
             document.getElementById('seccionLogin').classList.add('hidden');
             document.getElementById('seccionPanel').classList.remove('hidden');
 
             document.getElementById('adminNombreEmpresa').innerText = expositorActual.empresa_stand || 'Mi Empresa';
-            document.getElementById('adminCuit').innerText = cuitActual;
+            document.getElementById('adminMail').innerText = expositorActual.mail || '';
             if (expositorActual.stands) {
                 document.getElementById('adminStandInfo').innerText = `Stand ${expositorActual.stands.numero}`;
             }
@@ -1162,7 +1262,12 @@
         }
         
         function cerrarPopup(id) { document.getElementById(id).classList.remove('activo'); }
-        function cerrarSesion() { location.reload(); }
+        async function cerrarSesion() {
+            try { await supabaseClient.rpc('cerrar_sesion_panel'); } catch (e) {}
+            try { sessionStorage.removeItem(STAND_SESSION_KEY); } catch (e) {}
+            try { sessionStorage.removeItem('qrpretiumStandToken'); } catch (e) {}
+            location.reload();
+        }
         
         async function guardarColor(color) {
             document.getElementById('headerAdmin').style.backgroundColor = color;
@@ -1256,21 +1361,7 @@
             cerrarPopup('popupImprimir');
         } // <-- ESTA ES LA LLAVE QUE CIERRA generarPDFEtiquetas
 
-        // Auto-login si viene el CUIT por la URL
-        window.addEventListener('DOMContentLoaded', () => {
-            const urlParams = new URLSearchParams(window.location.search);
-            const cuitUrl = urlParams.get('cuit');
-            if (cuitUrl) {
-                // Limpiamos el CUIT que viene de la URL
-                const cuitLimpio = cuitUrl.trim().replace(/['"]/g, '').replace(/[-.\s]/g, '');
-                document.getElementById('loginCuit').value = cuitLimpio;
-                
-                // Simulamos el submit del formulario
-                const fakeEvent = { preventDefault: () => {} };
-                iniciarSesion(fakeEvent);
-            }
-        });
-                // ==================== MENSAJES DEL EXPOSITOR ====================
+        // ==================== MENSAJES DEL EXPOSITOR ====================
         let tipoMensajeActual = 'entrante';
 
         function abrirPopupMensajesExpositor() {
@@ -1300,30 +1391,40 @@
                 // Filtramos por destinatario (si es entrante) o remitente (si es saliente)
                 // Usamos el id del expositor actual
                 let query = supabaseClient.from('comunicaciones').select('*');
-                
+
                 if (tipo === 'entrante') {
-                    // Mensajes que el organizador le mandó a este expositor
-                    // Ojo: En la tabla guardamos el organizador_id, pero para filtrar al expositor
-                    // usamos el destinatario_id si lo tuviéramos, o el grupo_destinatario
-                    // Por ahora, como es una prueba, traemos todos los del organizador que sean para 'Expositores'
-                    // En un futuro, acá debería ir el ID específico del expositor.
-                    query = query.eq('tipo_mensaje', 'saliente').eq('grupo_destinatario', 'Expositores');
+                    // Mensajes que el organizador le mandó a este expositor (individual o al grupo de la feria).
+                    query = query.eq('tipo_mensaje', 'saliente');
+                    if (expositorActual.feria_id) {
+                        query = query.or(`feria_id.is.null,feria_id.eq.${expositorActual.feria_id}`);
+                    }
                 } else {
-                    // Mensajes que este expositor le mandó al organizador
-                    // (Esta parte la programaremos después cuando el expositor pueda responder)
-                    query = query.eq('tipo_mensaje', 'entrante').eq('remitente_id', expositorActual.id);
+                    // Enviados: todavía no implementado (remitente_id es uuid y el expositor es bigint).
+                    contenedor.innerHTML = '<p class="text-center text-slate-500 text-xs italic py-4">No hay mensajes enviados.</p>';
+                    return;
                 }
 
                 const { data, error } = await query.order('created_at', { ascending: false });
                 if (error) throw error;
 
+                const visibles = tipo === 'entrante'
+                    ? (data || []).filter(msg =>
+                        msg.destinatario_expositor_id === expositorActual.id ||
+                        (
+                            msg.destinatario_expositor_id == null &&
+                            msg.grupo_destinatario === 'Expositores' &&
+                            (!msg.feria_id || msg.feria_id === expositorActual.feria_id)
+                        )
+                    )
+                    : (data || []);
+
                 contenedor.innerHTML = '';
-                if (data.length === 0) {
+                if (visibles.length === 0) {
                     contenedor.innerHTML = '<p class="text-center text-slate-500 text-xs italic py-4">No hay mensajes en esta bandeja.</p>';
                     return;
                 }
 
-                data.forEach(msg => {
+                visibles.forEach(msg => {
                     let colorSemaforo = 'bg-emerald-500';
                     if (msg.semaforo === 'rojo') colorSemaforo = 'bg-red-500';
                     if (msg.semaforo === 'amarillo') colorSemaforo = 'bg-yellow-400';
@@ -1355,7 +1456,12 @@
 
                 // Si no estaba leído y es un mensaje entrante, lo marcamos como leído
                 if (!data.leido && data.tipo_mensaje === 'saliente') {
-                    await supabaseClient.from('comunicaciones').update({ leido: true }).eq('id', id);
+                    const { error: errorLeido } = await supabaseClient.rpc('marcar_mensaje_leido', { p_id: id });
+                    if (errorLeido && rpcInexistente(errorLeido)) {
+                        await supabaseClient.from('comunicaciones').update({ leido: true }).eq('id', id);
+                    } else if (errorLeido) {
+                        console.error('No se pudo marcar el mensaje como leído:', errorLeido);
+                    }
                     // Recargamos la lista para actualizar el estilo
                     await filtrarMensajesExpositor(tipoMensajeActual);
                     // Actualizamos el contador del badge
@@ -1379,15 +1485,30 @@
 
         // Función para contar los mensajes no leídos (para el badge rojo del botón)
         async function contarMensajesNoLeidosExpositor() {
+            if (!expositorActual) return;
             try {
-                const { count, error } = await supabaseClient
+                let query = supabaseClient
                     .from('comunicaciones')
-                    .select('*', { count: 'exact', head: true })
-                    .eq('tipo_mensaje', 'saliente')
-                    .eq('grupo_destinatario', 'Expositores')
-                    .eq('leido', false);
+                    .select('id, destinatario_expositor_id, grupo_destinatario, feria_id, leido')
+                    .eq('tipo_mensaje', 'saliente');
 
+                if (expositorActual.feria_id) {
+                    query = query.or(`feria_id.is.null,feria_id.eq.${expositorActual.feria_id}`);
+                }
+
+                const { data, error } = await query;
                 if (error) throw error;
+
+                const count = (data || []).filter(msg =>
+                    !msg.leido && (
+                        msg.destinatario_expositor_id === expositorActual.id ||
+                        (
+                            msg.destinatario_expositor_id == null &&
+                            msg.grupo_destinatario === 'Expositores' &&
+                            (!msg.feria_id || msg.feria_id === expositorActual.feria_id)
+                        )
+                    )
+                ).length;
 
                 const badge = document.getElementById('badgeMensajesNoLeidos');
                 if (count > 0) {
