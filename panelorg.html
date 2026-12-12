@@ -423,7 +423,12 @@ DOCTYPE html>
             <div class="p-6">
                 <h2 class="text-xl font-extrabold text-slate-800 mb-2">🔢 Stands del Pabellón</h2>
                 <p class="text-sm text-slate-600 mb-4 font-bold" id="verStandsPabNombre">Cargando...</p>
-                <div class="bg-blue-50 border border-blue-200 rounded-lg p-3 mb-4 text-xs text-blue-800">💡 Hacé clic en un stand para asignarle un expositor.</div>
+                <div class="bg-blue-50 border border-blue-200 rounded-lg p-3 mb-4 text-xs text-blue-800">💡 Hacé clic en un stand libre para asignarle un expositor.</div>
+                <div class="flex flex-wrap gap-3 mb-3 text-[10px] font-bold text-slate-600">
+                    <span class="flex items-center gap-1"><span class="w-3 h-3 rounded bg-emerald-500"></span> Libre</span>
+                    <span class="flex items-center gap-1"><span class="w-3 h-3 rounded bg-yellow-400"></span> Reservado</span>
+                    <span class="flex items-center gap-1"><span class="w-3 h-3 rounded bg-red-600"></span> Pagado</span>
+                </div>
                 <div id="grillaStands" class="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 gap-2 max-h-96 overflow-y-auto overflow-x-auto pr-2 pb-2">
                     <div class="text-center col-span-full"><div class="loader"></div></div>
                 </div>
@@ -2605,10 +2610,35 @@ DOCTYPE html>
                 contenedor.innerHTML = '';
                 if (!data || data.length === 0) { contenedor.innerHTML = '<p class="text-slate-500 text-xs col-span-full text-center">No hay stands generados.</p>'; return; }
                 data.forEach(stand => {
+                    const estado = stand.estado || 'libre';
+                    let clases, etiqueta, textoSecundario, textoPrincipal;
+                    if (estado === 'reservado') {
+                        clases = 'bg-yellow-400 hover:bg-yellow-500 border-yellow-600 text-slate-900';
+                        etiqueta = 'Reservado';
+                        textoSecundario = 'text-yellow-900';
+                        textoPrincipal = 'text-slate-900';
+                    } else if (estado === 'pagado') {
+                        clases = 'bg-red-600 hover:bg-red-700 border-red-800 text-white';
+                        etiqueta = 'Pagado';
+                        textoSecundario = 'text-white/70';
+                        textoPrincipal = 'text-white';
+                    } else if (estado === 'libre') {
+                        clases = 'bg-emerald-500 hover:bg-emerald-600 border-emerald-700 text-white';
+                        etiqueta = 'Libre';
+                        textoSecundario = 'text-white/70';
+                        textoPrincipal = 'text-white';
+                    } else {
+                        clases = 'bg-slate-600 hover:bg-slate-700 border-slate-800 text-white';
+                        etiqueta = estado;
+                        textoSecundario = 'text-white/70';
+                        textoPrincipal = 'text-white';
+                    }
+
                     const boton = document.createElement('button');
-                    boton.className = "min-w-[70px] bg-slate-800 hover:bg-naranja text-white rounded-lg p-2 flex flex-col items-center justify-center shadow-sm transition border-2 border-slate-600 hover:border-orange-500 flex-shrink-0";
-                    boton.innerHTML = `<span class="text-[9px] text-slate-400 uppercase font-bold">Stand</span><span class="text-xs font-black text-white">${stand.codigo_etiqueta || stand.numero}</span>`;
-                    boton.onclick = () => alert(`Stand ${stand.codigo_etiqueta}\nFila: ${stand.fila}\nColumna: ${stand.columna}`);
+                    boton.className = `min-w-[70px] ${clases} rounded-lg p-2 flex flex-col items-center justify-center shadow-sm transition border-2 flex-shrink-0`;
+                    boton.title = `Stand ${stand.codigo_etiqueta || stand.numero} · ${etiqueta}`;
+                    boton.innerHTML = `<span class="text-[9px] uppercase font-bold ${textoSecundario}">${etiqueta}</span><span class="text-xs font-black ${textoPrincipal}">${stand.codigo_etiqueta || stand.numero}</span>`;
+                    boton.onclick = () => alert(`Stand ${stand.codigo_etiqueta}\nEstado: ${etiqueta}\nFila: ${stand.fila}\nColumna: ${stand.columna}`);
                     contenedor.appendChild(boton);
                 });
             } catch (err) { document.getElementById('grillaStands').innerHTML = `<p class="text-red-500 text-xs col-span-full text-center">Error: ${err.message}</p>`; }
