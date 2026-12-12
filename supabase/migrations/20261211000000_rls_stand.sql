@@ -74,6 +74,14 @@ create index if not exists comunicaciones_destinatario_expositor_idx
     where destinatario_expositor_id is not null;
 
 -- =====================================================================
+-- 0.2 LAYOUT DE VIDRIERA DEL EXPOSITOR
+--     filas/columnas son dimensiones numéricas, no JSON.
+-- =====================================================================
+alter table public.standargentina
+    add column if not exists filas_vidriera integer default 5,
+    add column if not exists columnas_vidriera integer default 5;
+
+-- =====================================================================
 -- 1. SESIONES DE PANEL
 --    El cliente manda el token en el header `x-panel-token`.
 --    En la tabla solo se guarda el SHA-256 del token.
