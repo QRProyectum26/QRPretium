@@ -1,0 +1,261 @@
+================================================================================
+INFORME DE AUDITORÍA INICIAL - PROYECTO QR P R E T I U M
+Sitio: www.qrpretium.com.ar
+Fecha: 2 de diciembre de 2026
+================================================================================
+
+NOTA PREVIA
+Este es un informe de estado. No se han realizado modificaciones sobre los
+archivos del proyecto. El análisis se centra en el flujo de trabajo y la
+interfaz. Los RPC pendientes mencionados no se consideran urgentes para esta
+auditoría.
+
+
+================================================================================
+1) ARQUITECTURA DEL PROYECTO - VISTA GENERAL
+================================================================================
+
+CAPAS Y TECNOLOGIAS
+
+- Front-end estatico:
+  HTML5, Tailwind-CSS (via CDN), JavaScript vanilla, Three.js (efectos 3D),
+  Font-Awesome y Google Fonts. Las paginas son de tipo single-page sin un
+  framework de renderizado del lado del cliente (salvo interacciones puntuales
+  con el DOM).
+
+  Entry-points principales:
+  * index.html     -> Landing con dos botones (Vidrieras / Expositores).
+  * vidrieras.html -> Catalogo interactivo para comercios (panel de
+                      administracion integrado).
+  * expositores.html -> Version para ferias y stands.
+  * catalogo.html  -> Catalogo de productos para el cliente final (buscador,
+                      IA, grid de codigos).
+  * admin.html / adminstand.html -> Paneles de gestion (login, catalogo, QR,
+                      IA).
+
+- Backend "lite":
+  Supabase (PostgreSQL) + Edge Functions (api/asistente-ia.js).
+  Se usa para autenticacion basica, almacenamiento de datos de catalogo y la
+  funcion de IA que consulta a OpenAI. El cliente de Supabase se inicializa en
+  admin.html, catalogo.html y adminstand.html.
+
+- Servidor Node:
+  index.js -> NocoBase (@nocobase/server) + PostgreSQL.
+  Se levanta un servidor HTTP que gestiona la base de datos principal
+  (articulos, usuarios, planes). Las variables de entorno (DB_HOST, DB_USER,
+  DB_PASSWORD, OPENAI_API_KEY, etc.) se leen al arranque.
+
+- IA:
+  OpenAI gpt-4o-mini, llamada desde api/asistente-ia.js.
+  El endpoint recibe "consulta" + "productos" y devuelve una respuesta textual.
+  La clave de API se lee de process.env.OPENAI_API_KEY.
+
+- Recursos estaticos:
+  Carpeta img/ con aproximadamente 70 archivos (favicons, fotos de producto,
+  mock-ups, iconos). Las imagenes se sirven directamente desde el dominio sin
+  optimizacion ni compresion avanzada.
+
+- Dependencias extra:
+  qrpretium-backend (package.json): pg, execa, @nocobase/server,
+  @nocobase/database. Solo se usan en el servidor Node; no aparecen en el
+  front-end.
+
+FLUJO TIPICO
+
+1. El usuario entra por index.html y elige "Vidrieras" o "Expositores".
+2. Vidrieras -> carga vidrieras.html (panel de comercio) o catalogo.html
+   (catalogo al cliente, abierto con ?cuit=...).
+3. Expositores -> carga expositores.html (stand ferial).
+4. Admin / Expositor -> tras login por CUIT, accede a admin.html o
+   adminstand.html para gestionar productos, categorias, codigos QR, etc.
+5. IA -> el cliente escribe o habla; la pregunta se envia a
+   api/asistente-ia.js, que construye un prompt con el listado de productos
+   (traidos de Supabase o del servidor NocoBase) y lo pasa a OpenAI.
+
+
+================================================================================
+2) ELEMENTOS FALTANTES O INCOMPLETOS
+================================================================================
+
+- Catalogo de productos (backend):
+  El servidor NocoBase (index.js) esta inicializado pero no se evidencian
+  tablas/registros de articulos en los logs; no se observa una API publica
+  consumida por el front-end para crear/leer productos (solo se usa Supabase
+  inline).
+
+- Autenticacion unificada:
+  Las paginas admin.html y adminstand.html piden un CUIT, pero no hay una ruta
+  /login ni validacion contra la base de datos NocoBase; el login se resuelve
+  en el cliente con una simple condicion.
+
+- API REST consistente:
+  No hay una definicion clara de endpoints (/api/productos, /api/categorias,
+  /api/planes). El front-end mezcla llamadas a Supabase, fetch a la funcion IA
+  y supuestos "panel admin".
+
+- Gestion de planes / cupos:
+  En admin.html aparece una barra de progreso "Plan STANDARD - 0 de 35
+  Articulos", pero no hay logica que la actualice ni restricciones reales por
+  plan.
+
+- Validaciones del lado del servidor:
+  La funcion api/asistente-ia.js solo verifica que lleguen "consulta" y
+  "productos"; no hay chequeo de permisos, limitacion de rate ni sanitizacion
+  de entradas.
+
+- Responsive / movil:
+  Algunas secciones (ej. grid de codigos en catalogo.html) usan flex y
+  overflow-auto, pero no se probaron en ancho < 360 px; algunos "height" fijos
+  pueden cortar contenido.
+
+- Accesibilidad:
+  No hay etiquetas aria-label en botones criticos, ni contraste garantizado
+  para los colores de fondo (p. ej. text-shadow-strong sobre imagenes).
+
+- Traduccion / i18n:
+  Todo el texto esta fijo en espanol; no hay mensajes de error genericos ni
+  soporte de otros idiomas.
+
+- Testing:
+  No hay archivos de test (Jest, Cypress, etc.) en el repositorio.
+
+- Documentacion:
+  El README.md es breve ("Servidor backend y API"). No hay guias de despliegue,
+  variables de entorno ni esquemas de base de datos.
+
+- RPC / integraciones externas:
+  El usuario menciono que "aun falta cosas pendientes como los RPC", pero no son
+  criticos para la auditoria actual.
+
+
+================================================================================
+3) POSIBLES PROBLEMAS DE SEGURIDAD
+================================================================================
+
+- Clave de OpenAI expuesta:
+  api/asistente-ia.js usa process.env.OPENAI_API_KEY directamente. Si el edge
+  function se vuelve publico, cualquiera podria consumir la clave y generar
+  cargos indebidos.
+  Impacto: perdida economica, abuso de la IA.
+
+- Sin autenticacion en paneles de admin:
+  El login solo valida que el campo CUIT no este vacio; no comprueba contra la
+  base de datos ni emite tokens. Cualquiera puede acceder al panel de
+  administracion adivinando la URL.
+  Impacto: exposicion de catalogos, precios y capacidad de modificar datos
+  ajenos.
+
+- Inyeccion de SQL / XSS:
+  Los formularios de admin (anadir producto, categoria) insertan valores sin
+  parametros preparados. Ademas, varios innerHTML/textContent no se sanitizan
+  (ej. popupIaContextual muestra el texto devuelto por OpenAI directamente).
+  Impacto: posible ejecucion de codigo ajeno o manipulacion de la base de datos.
+
+- CORS / origins sin restringir:
+  No se observan encabezados CORS en los archivos estaticos; la funcion IA
+  acepta cualquier origen que haga una peticion POST.
+  Impacto: acceso no autorizado a la IA desde otros sitios.
+
+- Almacenamiento de datos sensibles:
+  En adminstand.html se guardan CUIT, telefono, direccion y e-mail en Supabase
+  sin cifrado ni politicas de RLS (Row-Level Security) visibles.
+  Impacto: fuga de datos personales.
+
+- Falta de rate-limiting:
+  La IA y los endpoints de Supabase no tienen limite de llamadas; un bot podria
+  saturar la clave de OpenAI.
+  Impacto: costos elevados, denegacion de servicio.
+
+- SSL/TLS en desarrollo:
+  El backend NocoBase usa ssl: { require: true, rejectUnauthorized: false };
+  en produccion esto deja la puerta abierta a ataques MITM con certificados
+  autofirmados.
+  Impacto: interceptacion de trafico.
+
+
+================================================================================
+4) POSIBLES PROBLEMAS DE RENDIMIENTO
+================================================================================
+
+- Imagenes sin optimizar:
+  Mas de 70 archivos en img/, muchas PNG/JPG sin compresion ni srcset; algunas
+  pesan varios MB.
+  Efecto: tiempos de carga lentos, especialmente en moviles con datos limitados.
+
+- Tailwind CSS por CDN:
+  Cada pagina carga https://cdn.tailwindcss.com (~150 KB) y luego vuelve a
+  definir el tema en un <script>.
+  Efecto: peso adicional y bloqueo de renderizado hasta que el script se
+  ejecute.
+
+- Three.js y bibliotecas adicionales:
+  three.min.js, RoundedBoxGeometry.js, fontawesome, qrcode, html2canvas y jspdf
+  se cargan en varias paginas sin code-splitting.
+  Efecto: aumento del tiempo de first contentful paint.
+
+- Fondo animado y canvas en catalogo.html:
+  Se usan varios <canvas> para efectos 3D y ondas de sonido; no hay will-change
+  ni limites de fps, lo que puede consumir CPU/GPU en dispositivos bajos.
+  Efecto: consumo excesivo de bateria, posible jank.
+
+- Sin caching de recursos estaticos:
+  No hay Cache-Control headers configurados (no se ven en los archivos, ya que
+  se sirven desde el entorno de desarrollo).
+  Efecto: el navegador vuelve a descargar JS/CSS en cada visita.
+
+- Llamadas sincronicas a OpenAI:
+  Cada consulta al asistente IA bloquea el hilo principal hasta la respuesta
+  (hasta 250 tokens).
+  Efecto: interfaz "congelada" mientras la IA responde.
+
+- Grid de codigos con overflow-auto:
+  En pantallas muy estrechas el scroll horizontal puede ser incomodo y no esta
+  acompanado de indicadores visuales.
+  Efecto: usabilidad reducida.
+
+
+================================================================================
+5) RECOMENDACIONES (PARA FUTURA ITERACION - NO OBLIGATORIAS AHORA)
+================================================================================
+
+1. Mover la clave de OpenAI a un secreto gestionado (Supabase Secrets,
+   Vercel/Netlify env, o un backend propio con auth).
+2. Implementar autenticacion real (sesion JWT, cookies HttpOnly, o uso de las
+   funciones de auth de Supabase) y proteger las rutas admin (/admin,
+   /adminstand).
+3. Crear una API REST clara bajo NocoBase (ej. /api/productos,
+   /api/categorias) y que el front-end consuma esos endpoints en lugar de
+   insertar datos directamente en Supabase.
+4. Optimizar imagenes: usar formatos modernos (WebP/AVIF), anadir srcset y
+   comprimir con herramientas como imagemin.
+5. Code-split y lazy-load las librerias pesadas (Three.js, etc.) solo en las
+   paginas que las necesitan.
+6. Anadir cabeceras de seguridad (Content-Security-Policy,
+   X-Content-Type-Options, Referrer-Policy).
+7. Implementar RLS en Supabase para tablas de usuarios, planes y catalogos.
+8. Anadir rate-limiting en la funcion IA (por IP o por CUIT) y un cache corto de
+   respuestas repetidas.
+9. Tests basicos (unitarios de la funcion IA, tests de usabilidad en movil).
+10. Documentacion: agregar al README.md variables de entorno, pasos de
+    despliegue y esquema de base de datos.
+
+
+================================================================================
+RESUMEN RAPIDO
+================================================================================
+
+- Arquitectura: mezcla de HTML puro, Tailwind CDN, Supabase (auth + DB ligera) y
+  un servidor Node con NocoBase + PostgreSQL.
+
+- Puntos debiles: autenticacion inexistente, clave de IA expuesta, imagenes sin
+  optimizar, falta de validacion/rate-limiting, sin tests ni documentacion.
+
+- Riesgos: exposicion de la clave OpenAI, acceso sin control a paneles de admin,
+  posibles inyecciones XSS/SQL, consumo alto de recursos.
+
+- Proximos pasos: definir un flujo de autenticacion, mover secretos, optimizar
+  assets y crear una API publica coherente.
+
+================================================================================
+FIN DEL INFORME
+================================================================================
