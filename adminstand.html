@@ -303,6 +303,13 @@
                         </div>
                     </div>
                     <div>
+                        <label class="block text-[11px] font-bold text-gray-600 uppercase mb-1">Categoría *</label>
+                        <select id="prodCategoria" required class="w-full px-3 py-2 border rounded-xl text-sm">
+                            <option value="">Seleccioná una categoría...</option>
+                        </select>
+                        <p class="text-[10px] text-slate-500 mt-1">La letra de la categoría se usa al inicio del código (ej.: H03). <button type="button" onclick="irAConfigurarCategorias()" class="text-blue-600 font-bold hover:underline">Configurar categorías</button></p>
+                    </div>
+                    <div>
                         <label class="block text-[11px] font-bold text-gray-600 uppercase mb-1">Nombre del Producto</label>
                         <input type="text" id="prodNombre" required class="w-full px-3 py-2 border rounded-xl text-sm">
                     </div>
@@ -790,7 +797,7 @@
                 const precio = prod.precio ? `$${Number(prod.precio).toLocaleString('es-AR')}` : '---';
                 tbody.innerHTML += `
                     <tr>
-                        <td><span class="codigo-badge">${prod.codigo}</span></td>
+                        <td><span class="codigo-badge">${prod.codigo}</span><div class="text-[10px] text-slate-500">${prod.tipo_producto || 'Sin categoría'}</div></td>
                         <td class="font-semibold text-slate-800">${prod.nombre}</td>
                         <td>${precio}</td>
                         <td class="text-xs text-emerald-600">${prod.disponibilidad || '---'}</td>
@@ -836,6 +843,44 @@
         }
 
         // 5. PRODUCTOS: ABRIR/GUARDAR
+        function obtenerCategoriasConfiguradas() {
+            let cats = (categoriasTemporales && categoriasTemporales.length)
+                ? categoriasTemporales
+                : (expositorActual.categorias || []);
+            if (typeof cats === 'string') {
+                try { cats = JSON.parse(cats); } catch (e) { cats = []; }
+            }
+            if (!Array.isArray(cats)) cats = [];
+            return cats
+                .filter(c => c && c.letra && c.tipo_producto && String(c.tipo_producto).trim() !== '')
+                .sort((a, b) => String(a.letra).localeCompare(String(b.letra)));
+        }
+
+        function cargarCategoriasEnProducto(letraSeleccionada) {
+            const select = document.getElementById('prodCategoria');
+            if (!select) return;
+            const cats = obtenerCategoriasConfiguradas();
+            select.innerHTML = '';
+            const placeholder = document.createElement('option');
+            placeholder.value = '';
+            placeholder.textContent = cats.length ? 'Seleccioná una categoría...' : 'No hay categorías configuradas';
+            select.appendChild(placeholder);
+            cats.forEach(cat => {
+                const opt = document.createElement('option');
+                opt.value = cat.letra;
+                opt.textContent = `${cat.letra} — ${cat.tipo_producto}`;
+                select.appendChild(opt);
+            });
+            if (letraSeleccionada && cats.some(c => c.letra === letraSeleccionada)) {
+                select.value = letraSeleccionada;
+            }
+        }
+
+        function irAConfigurarCategorias() {
+            cerrarPopup('popupProducto');
+            abrirPopupCategorias();
+        }
+
         function abrirPopupNuevoProducto() {
             document.getElementById('prodId').value = '';
             document.getElementById('prodCodigo').value = '';
@@ -848,6 +893,7 @@
             document.getElementById('prodBrochure').value = '';
             document.getElementById('prodAplicaciones').value = '';
             document.getElementById('tituloFormProducto').innerText = '➕ Nuevo Producto';
+            cargarCategoriasEnProducto('');
             abrirPopup('popupProducto');
         }
 
@@ -865,15 +911,40 @@
             document.getElementById('prodBrochure').value = prod.brochure_url || '';
             document.getElementById('prodAplicaciones').value = prod.aplicaciones || '';
             document.getElementById('tituloFormProducto').innerText = '✏️ Editar Producto';
+            const letra = String(prod.codigo || '').trim().charAt(0).toUpperCase();
+            cargarCategoriasEnProducto(letra);
             abrirPopup('popupProducto');
         }
 
         async function guardarProducto(e) {
             e.preventDefault();
             const id = document.getElementById('prodId').value;
+            const categoriaLetra = document.getElementById('prodCategoria').value;
+            const categorias = obtenerCategoriasConfiguradas();
+            const categoria = categorias.find(c => c.letra === categoriaLetra);
+
+            if (!categoria) {
+                alert('Seleccioná una categoría. Si no hay ninguna, configurala en "Mis Categorías".');
+                return;
+            }
+
+            let codigo = document.getElementById('prodCodigo').value.trim().toUpperCase();
+            if (!codigo) {
+                alert('Ingresá un código para el producto.');
+                return;
+            }
+            if (codigo[0] !== categoria.letra) {
+                if (/^[A-Z]/.test(codigo)) {
+                    alert(`El código debe empezar con "${categoria.letra}" para la categoría "${categoria.tipo_producto}".`);
+                    return;
+                }
+                codigo = categoria.letra + codigo;
+            }
+
             const payload = {
                 expositor_id: expositorActual.id,
-                codigo: document.getElementById('prodCodigo').value.trim(),
+                codigo: codigo,
+                tipo_producto: categoria.tipo_producto,
                 nombre: document.getElementById('prodNombre').value.trim(),
                 precio: document.getElementById('prodPrecio').value || null,
                 descripcion: document.getElementById('prodDescripcion').value.trim(),
@@ -908,7 +979,12 @@
         // 6. CATEGORÍAS Y LAYOUT
         function abrirPopupCategorias() {
             abrirPopup('popupCategorias');
-            categoriasTemporales = expositorActual.categorias || [];
+            let cats = expositorActual.categorias || [];
+            if (typeof cats === 'string') {
+                try { cats = JSON.parse(cats); } catch (e) { cats = []; }
+            }
+            if (!Array.isArray(cats)) cats = [];
+            categoriasTemporales = cats;
             document.getElementById('layoutFilas').value = expositorActual.filas_vidriera || 5;
             document.getElementById('layoutColumnas').value = expositorActual.columnas_vidriera || 5;
             document.getElementById('layoutTipografia').value = expositorActual.tipografia_etiqueta || 'Inter';
